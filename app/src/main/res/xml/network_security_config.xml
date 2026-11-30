@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DLNA / UPnP 的整套交互都是局域网明文 HTTP：description.xml、SOAP 控制端点、
+  以及手机推给电视的本地文件流。Android 9 起默认禁止明文，必须在这里放行。
+  只放行局域网做不到按网段配置，所以保持全局 cleartext，但本 App 不外发任何流量。
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- DLNA 的描述文件、SOAP 端点、推给电视的本地流全是明文，没有 https 可换，
+         所以这里有意放行；本 App 不访问任何公网 http 服务。 -->
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

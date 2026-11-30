@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">流明播放器</string>
+
+    <!-- 通用 -->
+    <string name="back">返回</string>
+    <string name="settings">设置</string>
+    <string name="search">搜索</string>
+    <string name="close">关闭</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确定</string>
+
+    <!-- 视频库 -->
+    <string name="tab_videos">视频</string>
+    <string name="tab_folders">文件夹</string>
+    <string name="library_title">我的视频</string>
+    <plurals name="videos_count">
+        <item quantity="other">%1$d 个视频</item>
+    </plurals>
+    <string name="empty_no_permission">需要读取视频的权限才能建立媒体库</string>
+    <string name="grant_permission">授予权限</string>
+    <string name="empty_no_videos">没有在本机找到视频文件</string>
+    <string name="open_file">打开单个文件</string>
+    <string name="sort_by">排序方式</string>
+    <string name="sort_date">最近修改</string>
+    <string name="sort_name">名称</string>
+    <string name="sort_size">大小</string>
+    <string name="sort_duration">时长</string>
+    <string name="no_search_result">没有匹配的视频</string>
+    <string name="permission_denied_permanent">请在系统设置中开启「图片和视频」读取权限</string>
+
+    <!-- 播放器 -->
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="previous_video">上一个视频</string>
+    <string name="next_video">下一个视频</string>
+    <string name="speed">倍速</string>
+    <string name="subtitles">字幕</string>
+    <string name="audio_track">音轨</string>
+    <string name="scale_mode">画面比例</string>
+    <string name="lock">锁定</string>
+    <string name="unlock">解锁</string>
+    <string name="pip">小窗播放</string>
+    <string name="subtitles_off">关闭字幕</string>
+    <string name="cast">投屏</string>
+    <string name="library_refresh">刷新媒体库</string>
+    <string name="partial_access_hint">当前只授权了「部分视频」，新拷进来的文件不会出现。改成允许全部视频后重新扫描。</string>
+    <string name="expand_access">扩大授权</string>
+    <string name="cast_devices">选择投屏设备</string>
+    <string name="cast_searching">正在搜索同一局域网里的投屏设备…</string>
+    <string name="cast_empty">没有找到投屏设备</string>
+    <string name="cast_hint">手机和电视要连同一个 Wi-Fi，并在电视上开启 DLNA / UPnP 接收</string>
+    <string name="cast_refresh">重新搜索</string>
+    <string name="cast_connecting">正在连接…</string>
+    <string name="cast_local_paused">本机已暂停，画面和声音走投屏设备</string>
+    <string name="cast_stop">停止</string>
+    <string name="cast_volume">电视音量</string>
+    <string name="cast_failed_short">投屏失败</string>
+    <string name="cast_no_local_path">这个来源没有本地文件路径，无法投屏</string>
+    <string name="cast_locked_local">投屏中，画面和声音在电视上；断开后才能操作本机播放</string>
+    <string name="cast_lost">电视端无响应，投屏已中断</string>
+    <string name="cast_cmd_play">播放</string>
+    <string name="cast_cmd_pause">暂停</string>
+    <string name="cast_cmd_stop">停止</string>
+    <string name="cast_cmd_seek">快进/快退</string>
+    <string name="cast_cmd_volume">音量调节</string>
+    <string name="cast_cmd_failed">电视端没有响应「%1$s」指令</string>
+    <string name="cast_file_missing">文件已经不在了：%1$s</string>
+    <string name="cast_rejected">电视端拒绝了这次投放</string>
+    <string name="cast_channel_name">投屏中</string>
+    <string name="cast_channel_desc">投屏期间保持本机在线，可在这里控制播放或停止</string>
+    <string name="cast_notification_title">正在投屏到 %1$s</string>
+    <string name="cast_notification_pause">暂停</string>
+    <string name="cast_notification_resume">继续</string>
+    <string name="cast_notification_stop">停止投屏</string>
+    <string name="err_file_missing">文件已不存在或已被移除</string>
+    <string name="err_permission">没有读取这个文件的权限，可能是在别的 App 的私有目录里</string>
+    <string name="err_cleartext">系统拦下了明文 HTTP 连接</string>
+    <string name="err_network">网络或串流连不上，检查这一路的地址和连接</string>
+    <string name="err_timeout">读取超时，可能是网络太慢或文件在另一台机器上</string>
+    <string name="err_decoder">这个机器的解码器不支持这条音/视频轨</string>
+    <string name="err_container">容器或编码格式本机不支持（试别的文件，或投屏给电视放）</string>
+    <string name="subtitles_auto">不显示（可手动选择）</string>
+    <string name="loading">加载中</string>
+    <string name="play_failed">播放失败：%1$s</string>
+    <string name="retry">重试</string>
+    <string name="resume_hint">已从上次位置继续播放</string>
+    <string name="brightness">亮度</string>
+    <string name="volume">音量</string>
+    <string name="track_none">无可用轨道</string>
+
+    <!-- 设置 -->
+    <string name="appearance">外观</string>
+    <string name="theme_mode">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="dynamic_color">动态取色</string>
+    <string name="dynamic_color_desc">跟随壁纸配色（Android 12+）</string>
+    <string name="playback">播放</string>
+    <string name="resume_switch">记住播放进度</string>
+    <string name="resume_desc">下次打开同一视频时继续播放</string>
+    <string name="double_tap_skip">双击快进/快退</string>
+    <string name="auto_next">自动连播</string>
+    <string name="auto_next_desc">当前视频播完后自动接队列里的下一个</string>
+    <string name="auto_next_stopped">已播完，自动连播已关闭</string>
+    <string name="gesture_switch">滑动调节亮度音量</string>
+    <string name="gesture_desc">左半边亮度，右半边音量</string>
+    <string name="auto_rotate">自动横屏</string>
+    <string name="auto_rotate_desc">进入播放界面时允许横屏</string>
+    <string name="keep_screen_on">播放时屏幕常亮</string>
+    <string name="about">关于</string>
+    <string name="version">版本</string>
+    <string name="opensource">开源组件</string>
+    <string name="opensource_desc">Jetpack Compose · Media3 ExoPlayer</string>
+    <string name="supported_formats">支持格式</string>
+    <string name="supported_formats_desc">MP4 / MKV / WEBM / MOV 等系统解码器支持的格式，网络地址与 SRT、VTT 字幕</string>
+
+    <string name="error_hint">可能是文件损坏、格式不受支持，或网络不可达</string>
+    <string name="clear_positions">清除播放进度</string>
+    <string name="clear_positions_desc">所有视频的观看位置都会被删除，「继续观看」将变为空</string>
+    <string name="seconds_value">%1$d 秒</string>
+    <string name="untitled_video">视频 %1$d</string>
+    <string name="folder_other">其他</string>
+    <string name="folder_network">网络</string>
+    <string name="sort_ascending">升序</string>
+    <string name="sort_descending">降序</string>
+
+    <!-- 媒体库层次 -->
+    <string name="resume_section_title">继续观看</string>
+    <string name="resume_progress_hint">看到 %1$s</string>
+    <string name="state_watched">已播放过</string>
+    <string name="state_unwatched">未播放</string>
+    <string name="badge_hdr">HDR</string>
+
+    <!-- 播放手势 -->
+    <string name="speed_boosting">%1$s 速进中</string>
+    <string name="speed_boost_hint">长按屏幕临时加速</string>
+    <string name="seek_drag_hint">横向滑动调整进度，松手生效</string>
+    <string name="zoom_gesture_hint">双指捏合缩放，单指拖动画面</string>
+    <string name="zoom_reset">复位画面</string>
+    <string name="scale_fit">适应</string>
+    <string name="scale_fill">填充</string>
+    <string name="scale_169">16:9</string>
+    <string name="scale_43">4:3</string>
+
+    <!-- 字幕样式 -->
+    <string name="subtitle_style">字幕样式</string>
+    <string name="subtitle_font_size">字号</string>
+    <string name="size_small">小</string>
+    <string name="size_medium">中</string>
+    <string name="size_large">大</string>
+    <string name="subtitle_bottom">底部边距</string>
+    <string name="subtitle_bottom_value">%1$d dp</string>
+    <string name="subtitle_background">深色底衬</string>
+    <string name="subtitle_background_desc">亮背景画面下更易读</string>
+    <string name="subtitle_offset">时间轴校准</string>
+    <string name="subtitle_offset_minus">−0.5 秒</string>
+    <string name="subtitle_offset_plus">+0.5 秒</string>
+    <string name="subtitle_offset_zero">归零</string>
+    <string name="subtitle_offset_value">%1$s%2$s 秒</string>
+
+    <!-- 投屏遥控 -->
+    <string name="cast_remote_title">大屏遥控</string>
+    <string name="cast_connected">已连接</string>
+    <string name="cast_recent_title">常用设备</string>
+    <string name="cast_recent_empty">还没有连接记录，先选一台设备</string>
+    <string name="cast_recent_stale">这台设备不在当前列表里，地址可能变了，正在重新搜索</string>
+    <string name="cast_reconnect">一键重连</string>
+    <string name="cast_reconnecting">正在重连…</string>
+    <string name="cast_back_local">切回本机播放</string>
+    <string name="cast_volume_up">音量加</string>
+    <string name="cast_volume_down">音量减</string>
+
+    <!-- 快捷方式与记录 -->
+    <string name="shortcut_resume_label">继续观看</string>
+    <string name="shortcut_resume_short">继续</string>
+    <string name="shortcut_library_label">本地视频</string>
+    <string name="shortcut_library_short">视频</string>
+    <string name="data_group">记录</string>
+    <string name="incognito_switch">无痕播放模式</string>
+    <string name="incognito_desc">开启后不写入观看进度，「继续观看」不再更新</string>
+    <string name="clear_recent_devices">清除常用投屏设备</string>
+    <string name="clear_recent_devices_desc">只删除投屏连接记录，不影响播放进度</string>
+    <string name="clear_done">已清除</string>
+    <string name="scale_zoom">放大</string>
+    <string name="subtitle_offset_embedded">时间轴校准只对外挂字幕档（srt / vtt）生效，内嵌字幕无法偏移</string>
+    <string name="subtitle_offset_failed">字幕副本写入失败，已退回原始字幕</string>
+</resources>

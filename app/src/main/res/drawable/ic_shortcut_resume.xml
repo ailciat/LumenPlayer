@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  快捷方式图标：单色剪影，风格与 ic_cast_notify 一致。
+  启动器是按 drawable 原样绘制的（不会套用我们的主题色），纯白在浅色圆底上会看不见，
+  所以这里把 tint 固定成 App 自己的品牌蓝（启动器不会套我们的主题、动态取色在这里也不生效，写死一个深浅背景都读得到的蓝）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FF4A7BE8">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,16.5l6,-4.5 -6,-4.5v9zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zm0,18c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z" />
+</vector>

@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lumen Player</string>
+
+    <string name="back">Back</string>
+    <string name="settings">Settings</string>
+    <string name="search">Search</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">OK</string>
+
+    <string name="tab_videos">Videos</string>
+    <string name="tab_folders">Folders</string>
+    <string name="library_title">My videos</string>
+    <plurals name="videos_count">
+        <item quantity="one">%1$d video</item>
+        <item quantity="other">%1$d videos</item>
+    </plurals>
+    <string name="empty_no_permission">Reading permission is required to build the library</string>
+    <string name="grant_permission">Grant access</string>
+    <string name="empty_no_videos">No video files found on this device</string>
+    <string name="open_file">Open a file</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_date">Last modified</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_size">Size</string>
+    <string name="sort_duration">Duration</string>
+    <string name="no_search_result">No matching videos</string>
+    <string name="permission_denied_permanent">Enable the Photos &amp; videos permission in system settings</string>
+
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous_video">Previous video</string>
+    <string name="next_video">Next video</string>
+    <string name="speed">Speed</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="audio_track">Audio</string>
+    <string name="scale_mode">Aspect</string>
+    <string name="lock">Lock</string>
+    <string name="unlock">Unlock</string>
+    <string name="pip">Picture in picture</string>
+    <string name="subtitles_off">Off</string>
+    <string name="cast">Cast</string>
+    <string name="library_refresh">Refresh library</string>
+    <string name="partial_access_hint">Only selected videos are allowed, so newly copied files will not appear. Allow all videos and scan again.</string>
+    <string name="expand_access">Allow all</string>
+    <string name="cast_devices">Choose a device</string>
+    <string name="cast_searching">Looking for cast devices on this network…</string>
+    <string name="cast_empty">No cast devices found</string>
+    <string name="cast_hint">Connect the phone and the TV to the same Wi-Fi and turn on DLNA / UPnP receiving on the TV</string>
+    <string name="cast_refresh">Search again</string>
+    <string name="cast_connecting">Connecting…</string>
+    <string name="cast_local_paused">Paused here — picture and sound go to the cast device</string>
+    <string name="cast_stop">Stop</string>
+    <string name="cast_volume">TV volume</string>
+    <string name="cast_failed_short">Cast failed</string>
+    <string name="cast_no_local_path">This item has no local file path, so it can\'t be cast</string>
+    <string name="cast_locked_local">Casting — picture and sound are on the TV. Disconnect to control playback here.</string>
+    <string name="cast_lost">The cast device stopped responding; casting was interrupted</string>
+    <string name="cast_cmd_play">play</string>
+    <string name="cast_cmd_pause">pause</string>
+    <string name="cast_cmd_stop">stop</string>
+    <string name="cast_cmd_seek">skip</string>
+    <string name="cast_cmd_volume">volume</string>
+    <string name="cast_cmd_failed">The cast device did not carry out that %1$s command</string>
+    <string name="cast_file_missing">That file is gone: %1$s</string>
+    <string name="cast_rejected">The device declined this cast</string>
+    <string name="cast_channel_name">Casting</string>
+    <string name="cast_channel_desc">Keeps this phone reachable while casting; pause or stop from here</string>
+    <string name="cast_notification_title">Casting to %1$s</string>
+    <string name="cast_notification_pause">Pause</string>
+    <string name="cast_notification_resume">Resume</string>
+    <string name="cast_notification_stop">Stop casting</string>
+    <string name="err_file_missing">The file no longer exists or was moved</string>
+    <string name="err_permission">No permission to read this file - it may live inside another app\'s private folder</string>
+    <string name="err_cleartext">The system blocked this cleartext HTTP connection</string>
+    <string name="err_network">Could not reach this address over the network</string>
+    <string name="err_timeout">Reading timed out - the network may be too slow, or the file is on another machine</string>
+    <string name="err_decoder">This device cannot decode that audio or video track</string>
+    <string name="err_container">Unsupported container or codec on this device (try another file, or cast it to a TV)</string>
+    <string name="subtitles_auto">None selected</string>
+    <string name="loading">Loading</string>
+    <string name="play_failed">Playback failed: %1$s</string>
+    <string name="retry">Retry</string>
+    <string name="resume_hint">Resumed from last position</string>
+    <string name="brightness">Brightness</string>
+    <string name="volume">Volume</string>
+    <string name="track_none">No tracks available</string>
+
+    <string name="appearance">Appearance</string>
+    <string name="theme_mode">Theme</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="dynamic_color">Dynamic color</string>
+    <string name="dynamic_color_desc">Match the wallpaper (Android 12+)</string>
+    <string name="playback">Playback</string>
+    <string name="resume_switch">Remember positions</string>
+    <string name="resume_desc">Resume a video where you left off</string>
+    <string name="double_tap_skip">Double tap to skip</string>
+    <string name="auto_next">Auto-play next</string>
+    <string name="auto_next_desc">Start the next video in the queue when this one ends</string>
+    <string name="auto_next_stopped">Finished — auto-play is off</string>
+    <string name="gesture_switch">Swipe for brightness &amp; volume</string>
+    <string name="gesture_desc">Left half brightness, right half volume</string>
+    <string name="auto_rotate">Auto landscape</string>
+    <string name="auto_rotate_desc">Allow landscape in the player</string>
+    <string name="keep_screen_on">Keep screen on</string>
+    <string name="about">About</string>
+    <string name="version">Version</string>
+    <string name="opensource">Open source</string>
+    <string name="opensource_desc">Jetpack Compose · Media3 ExoPlayer</string>
+    <string name="supported_formats">Supported formats</string>
+    <string name="supported_formats_desc">Anything the system decoder handles (MP4, MKV, WEBM, MOV…), network URLs and SRT/VTT subtitles</string>
+
+    <string name="error_hint">The file may be corrupt, unsupported, or unreachable</string>
+    <string name="clear_positions">Clear playback positions</string>
+    <string name="clear_positions_desc">Every saved position is removed and Continue watching becomes empty</string>
+    <string name="seconds_value">%1$d s</string>
+    <string name="untitled_video">Video %1$d</string>
+    <string name="folder_other">Other</string>
+    <string name="folder_network">Network</string>
+    <string name="sort_ascending">Ascending</string>
+    <string name="sort_descending">Descending</string>
+
+    <!-- library hierarchy -->
+    <string name="resume_section_title">Continue watching</string>
+    <string name="resume_progress_hint">Watched to %1$s</string>
+    <string name="state_watched">Watched</string>
+    <string name="state_unwatched">Not started</string>
+    <string name="badge_hdr">HDR</string>
+
+    <!-- player gestures -->
+    <string name="speed_boosting">%1$s fast-forwarding</string>
+    <string name="speed_boost_hint">Press and hold to speed up temporarily</string>
+    <string name="seek_drag_hint">Slide sideways to scrub, release to apply</string>
+    <string name="zoom_gesture_hint">Pinch to zoom, drag to pan</string>
+    <string name="zoom_reset">Reset picture</string>
+    <string name="scale_fit">Fit</string>
+    <string name="scale_fill">Fill</string>
+    <string name="scale_169">16:9</string>
+    <string name="scale_43">4:3</string>
+
+    <!-- subtitle styling -->
+    <string name="subtitle_style">Subtitle style</string>
+    <string name="subtitle_font_size">Text size</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="subtitle_bottom">Bottom margin</string>
+    <string name="subtitle_bottom_value">%1$d dp</string>
+    <string name="subtitle_background">Dark backing</string>
+    <string name="subtitle_background_desc">Easier to read over bright pictures</string>
+    <string name="subtitle_offset">Timing offset</string>
+    <string name="subtitle_offset_minus">−0.5 s</string>
+    <string name="subtitle_offset_plus">+0.5 s</string>
+    <string name="subtitle_offset_zero">Reset</string>
+    <string name="subtitle_offset_value">%1$s%2$s s</string>
+
+    <!-- cast remote -->
+    <string name="cast_remote_title">Big-screen remote</string>
+    <string name="cast_connected">Connected</string>
+    <string name="cast_recent_title">Frequently used</string>
+    <string name="cast_recent_empty">No devices yet — pick one below</string>
+    <string name="cast_recent_stale">Not in the current list — its address may have changed, searching again</string>
+    <string name="cast_reconnect">Reconnect</string>
+    <string name="cast_reconnecting">Reconnecting…</string>
+    <string name="cast_back_local">Play here instead</string>
+    <string name="cast_volume_up">Volume up</string>
+    <string name="cast_volume_down">Volume down</string>
+
+    <!-- shortcuts and history -->
+    <string name="shortcut_resume_label">Continue watching</string>
+    <string name="shortcut_resume_short">Resume</string>
+    <string name="shortcut_library_label">My videos</string>
+    <string name="shortcut_library_short">Videos</string>
+    <string name="data_group">History</string>
+    <string name="incognito_switch">Private playback</string>
+    <string name="incognito_desc">Do not store watch positions; Continue watching stays as it is</string>
+    <string name="clear_recent_devices">Forget cast devices</string>
+    <string name="clear_recent_devices_desc">Only removes cast records, watch positions are kept</string>
+    <string name="clear_done">Cleared</string>
+    <string name="scale_zoom">Zoom</string>
+    <string name="subtitle_offset_embedded">Timing offset only works for external subtitle files (srt / vtt), embedded tracks cannot be shifted</string>
+    <string name="subtitle_offset_failed">Could not write the shifted subtitle copy; the original file is still in use</string>
+</resources>

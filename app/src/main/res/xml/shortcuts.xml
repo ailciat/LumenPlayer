@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  长按桌面图标的固定快捷方式。android:action 的字串必须与 MainActivity.ACTION_RESUME /
+  ACTION_LIBRARY 完全一致，Activity 侧靠它分流「继续观看」与「本地视频」。
+  targetPackage / targetClass 用字面量：这个文件由系统的 ShortcutManager 解析，
+  资源引用（@string/app_name 之类）在某些 aapt / ROM 上不稳定，写死最保险。
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:enabled="true"
+        android:exported="true"
+        android:icon="@drawable/ic_shortcut_resume"
+        android:shortcutId="resume"
+        android:shortcutLongLabel="@string/shortcut_resume_label"
+        android:shortcutShortLabel="@string/shortcut_resume_short">
+        <intent
+            android:action="com.lumen.player.action.RESUME"
+            android:targetClass="com.lumen.player.MainActivity"
+            android:targetPackage="com.lumen.player" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:exported="true"
+        android:icon="@drawable/ic_shortcut_library"
+        android:shortcutId="library"
+        android:shortcutLongLabel="@string/shortcut_library_label"
+        android:shortcutShortLabel="@string/shortcut_library_short">
+        <intent
+            android:action="com.lumen.player.action.LIBRARY"
+            android:targetClass="com.lumen.player.MainActivity"
+            android:targetPackage="com.lumen.player" />
+    </shortcut>
+
+</shortcuts>
