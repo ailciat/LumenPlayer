@@ -1,3 +1,68 @@
+Lumen 播放器 v1.4.3（versionCode 12）
+包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
+release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.2。
+
+安装
+----
+下载本 zip → 解压 → 安装里面的 LumenPlayer-v1.4.3-release.apk。
+装完打开 设置 → 版本号应当显示 1.4.3。
+
+v1.4.3 相对 v1.4.2 的改动
+------------------------
+只加诊断，不改行为：为的是下次兼容模式再出问题，logcat 里有现场，而不是只剩一句
+「can't create LibVLC instance」。新增界面、文案、权限、VLC 起播参数都没有变动。
+
+一、先说清「挂 VLC 日志监听」这条路为什么走不通
+· 计划里的 LibVLC.setLogListener(...) 在 org.videolan.android:libvlc-all:3.7.8 里根本不存在。
+  javap 出来的 LibVLC 公开成员只有 (Context, List<String>) / (Context) 两个构造、version()、
+  majorVersion()、compiler()、changeset()、getAppContext()、setUserAgent()、buildFontCache()、
+  loadLibraries()、getInstance()、isReleased()、getLibVLC() 与两个 native 回调；
+  LogListener 这个内部类一个都没有。
+· 备选的第二条路也不通：libvlc.so 里确实编了 android_logger 模块，但它要 JNI 找回
+  Java 侧的 org/videolan/Logger，而这套 AAR 的 classes.jar 里 org.videolan 包下只有
+  BuildConfig.class。类不在 → 模块起不来 → VLC native 日志无处可去。
+  这也解释了崩溃报告里那条「crash buffer 一条 VLC 日志都没有」——不是没崩在 native，
+  是这套库在 Android 上压根没往 logcat 写过。
+· 要真拿到 VLC 侧日志，得换成带 Logger 的新版 libvlc（3.7.x 之后），或自己补一个
+  org.videolan.Logger + --logger=android。那是动依赖、动包体的事，不放在这一版里顺手做。
+
+二、改成本 App 的飞行记录（VlcEngine）
+· 环形流水最多 64 条，每条带 SystemClock.elapsedRealtime 秒数，够覆盖
+  「进播放页 → 切集 → 退页 → 再进」整个来回；进程内共享，不写盘。
+· dump() 一份状态快照：engine（none / alive / released）、同时活着的 MediaPlayer 数、
+  VLC 版本、abi、/proc/self/fd 条目数、/proc/self/task 线程数、native heap 已分配 MiB。
+· 三个会打日志的时机：
+  - 首次建实例成功 → Log.i "LibVLC created" + 快照；
+  - libvlc_new 失败 → Log.e "libvlc_new failed" 带原始堆栈 + 快照 + 整段流水（关键的一条，
+    光看 IllegalStateException 分不清是 fd 爆了、播放器没放掉还是真·系统资源不够）；
+  - 同一时刻 MediaPlayer > 2 → Log.w，附带快照，这是「释放没走到」的直接信号。
+· 取实例时先判 isReleased()：万一线上真有人把全局实例释放了，不会继续拿一个死的用。
+
+三、CompatPlayer 的埋点（都汇到 VlcEngine 流水里）
+· init()：拿到引擎、建好 MediaPlayer（计数 +1）；引擎不可用时记一句，不再重复打一条 Log.e
+  ——失败现场已经由 VlcEngine 带堆栈打全了。
+· open()：记一句「open via file|net|fd 文件名 @续播秒」；建 Media 失败记 media rejected；
+  setMedia/play 抛异常记 startup threw + 异常类名。文件名只取最后一段，不写整条路径。
+· 播放报错（EncounteredError / 打不开）记 playback error；attach 容器时记
+  「attach views player=true|false」，用来确认容器先到还是引擎先到。
+· release()：真建过播放器才计数 -1，没建过就只记一笔，避免计数被减成负数。
+· 看日志只需过滤一个 tag：adb logcat -s VlcEngine（CompatPlayer 只剩两条带堆栈的错误）。
+
+验证到哪一步
+------------
+· 已验证：compileDebugKotlin 与 assembleRelease 通过；lintRelease 仍是 0 error / 22 warning
+  （同一批，无新增）；test/run.sh 39 项全过；中英文案各 192 条 + 1 条复数，本版没动文案；
+  release APK 的 dex 里核对到新日志锚点（libvlc_new failed / MediaPlayers alive at once /
+  open via / attach views player= / nativeHeap= / release: no MediaPlayer），
+  打包后的 AndroidManifest 里 versionName=1.4.3；ABI 仍只有 arm64-v8a / armeabi-v7a。
+· 包体 47,816,134 B（v1.4.2 为 47,814,850 B，多 1,284 B）。
+· 未验证：这台机器上没有手机，也没有能触发 libvlc_new 失败的环境——native 资源耗尽这件事
+  我这边造不出来，所以这次改动本身只能证明「编进去了、锚点在包里」，
+  不能证明它在你那台机器上打出来的内容。装好后麻烦照旧来回进出兼容模式六七次，
+  然后把 logcat 里 VlcEngine 那一段发我：
+  正常应当只有 1 条 I VlcEngine: LibVLC created，之后每次进出各一对 MediaPlayer + / -；
+  要是出现 players 一路涨不回落，或者 fd / thread 只增不减，那就是下一个真 bug 的现场。
+
 Lumen 播放器 v1.4.2（versionCode 11）
 包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
 release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.1。

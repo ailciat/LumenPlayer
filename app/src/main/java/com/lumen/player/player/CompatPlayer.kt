@@ -91,12 +91,13 @@ class CompatPlayer(private val context: Context) {
         errorMessage = null
         val engine = VlcEngine.get(context)
         if (engine == null) {
-            Log.e(Tag, "LibVLC unavailable")
+            // 失败现场（含堆栈）已经由 VlcEngine 打过了，这里只补一句是谁在用
+            VlcEngine.note("init: engine unavailable")
             errorMessage = context.getString(R.string.compat_engine_unavailable)
             return false
         }
         val created = runCatching { MediaPlayer(engine) }
-            .onFailure { Log.e(Tag, "MediaPlayer creation failed", it) }
+            .onFailure { Log.e(Tag, "MediaPlayer creation failed\n${VlcEngine.dump()}", it) }
             .getOrNull()
         if (created == null) {
             errorMessage = context.getString(R.string.compat_engine_unavailable)
@@ -104,6 +105,7 @@ class CompatPlayer(private val context: Context) {
         }
         created.setEventListener { event -> handle(event) }
         player = created
+        VlcEngine.onPlayerCreated()
         // 页面可能已经先挂上了画面容器，这里补一次 attach
         layout?.let { target -> runCatching { created.attachViews(target, null, false, false) } }
         return true
@@ -114,6 +116,8 @@ class CompatPlayer(private val context: Context) {
         if (released || layout === target) return
         detach()
         layout = target
+        // 播放器还没建就得记一笔：attach 早于 init 时画面是靠 init 里补挂的
+        VlcEngine.note("attach views player=${player != null}")
         player?.let { runCatching { it.attachViews(target, null, false, false) } }
     }
 
@@ -155,6 +159,15 @@ class CompatPlayer(private val context: Context) {
 
         val local = path?.takeIf { it.isNotBlank() && File(it).isFile }
         val remote = uri?.scheme?.lowercase()?.takeIf { it in NetworkSchemes }
+        val channel = when {
+            local != null -> "file"
+            remote != null -> "net"
+            descriptor != null -> "fd"
+            else -> "none"
+        }
+        // 只记文件名，不记整条路径；出问题时能对上是哪个文件就够了
+        val name = local?.substringAfterLast('/') ?: uri?.lastPathSegment ?: "-"
+        VlcEngine.note("open via $channel $name" + if (startMs > 0L) " @${startMs / 1000}s" else "")
         val source = when {
             local != null -> runCatching { Media(engine, Uri.fromFile(File(local))) }.getOrNull()
             remote != null -> runCatching { Media(engine, uri!!) }.getOrNull()
@@ -162,6 +175,7 @@ class CompatPlayer(private val context: Context) {
             else -> null
         }
         if (source == null) {
+            VlcEngine.note("media rejected via $channel")
             runCatching { descriptor?.close() }
             buffering = false
             fail()
@@ -180,6 +194,7 @@ class CompatPlayer(private val context: Context) {
             if (speed != 1f) session.setRate(speed)
         }
         if (opened.isFailure) {
+            VlcEngine.note("startup threw: ${opened.exceptionOrNull()?.javaClass?.simpleName}")
             closeMedia()
             buffering = false
             fail()
@@ -317,12 +332,13 @@ class CompatPlayer(private val context: Context) {
 
     /** 只给一句原因，弹窗外层会把它填进「兼容模式也没能播放：%s」。 */
     private fun fail() {
+        VlcEngine.note("playback error")
         errorMessage = context.getString(R.string.compat_error_reason)
     }
 
     /** 起播链路里的意外异常：留下堆栈，同时复用同一条可见错误，别让异常穿到主线程。 */
     fun reportFailure(error: Throwable) {
-        Log.e(Tag, "compat startup failed", error)
+        Log.e(Tag, "compat startup failed\n${VlcEngine.dump()}", error)
         errorMessage = context.getString(R.string.compat_error_reason)
     }
 
@@ -330,13 +346,18 @@ class CompatPlayer(private val context: Context) {
         if (released) return
         released = true
         detach()
-        player?.let { session ->
+        val session = player
+        if (session != null) {
             session.setEventListener(null)
             runCatching { session.stop() }
+            closeMedia()
+            runCatching { session.release() }
+            player = null
+            VlcEngine.onPlayerReleased()
+        } else {
+            closeMedia()
+            VlcEngine.note("release: no MediaPlayer")
         }
-        closeMedia()
-        player?.let { runCatching { it.release() } }
-        player = null
         // 全局 LibVLC 归 [VlcEngine] 管，这里只放掉 MediaPlayer
         onEnded = null
     }
