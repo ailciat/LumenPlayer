@@ -94,7 +94,9 @@ fun ContinueWatchingRow(
             contentPadding = PaddingValues(end = LumenSpacing.gridPadding)
         ) {
             // ViewModel 已经裁到 FOCUS_LIMIT，这里再兜一次，保证任何时候都不会滑出第四张
-            itemsIndexed(focus.take(LibraryUiState.FOCUS_LIMIT)) { _, video ->
+            // 带 key：切排序、搜索过滤、后台刷新都会整段换列表，没有 key 时 Compose 按位置复用节点，
+            // remember(uri) 的缩略图被清空重取，满屏封面一起闪回占位图
+            itemsIndexed(focus.take(LibraryUiState.FOCUS_LIMIT), key = { _, video -> video.id }) { _, video ->
                 ResumeCard(
                     video = video,
                     positionMs = positions[video.id] ?: 0L,

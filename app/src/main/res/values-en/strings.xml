@@ -199,4 +199,19 @@
     <string name="scale_zoom">Zoom</string>
     <string name="subtitle_offset_embedded">Timing offset only works for external subtitle files (srt / vtt), embedded tracks cannot be shifted</string>
     <string name="subtitle_offset_failed">Could not write the shifted subtitle copy; the original file is still in use</string>
+    <!-- library: card long-press menu and search filter -->
+    <string name="filter_showing">Filtering: %1$s</string>
+    <string name="filter_clear">Clear filter</string>
+    <string name="video_info">Video info</string>
+    <string name="clear_one_progress">Clear this video\'s progress</string>
+    <string name="info_resolution">Resolution</string>
+    <string name="info_mime">Type</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_modified">Modified</string>
+    <string name="info_path">File path</string>
+
+    <!-- playback queue panel -->
+    <string name="panel_queue">Episodes</string>
+    <string name="now_playing">Playing</string>
 </resources>

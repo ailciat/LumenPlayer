@@ -3,6 +3,7 @@ package com.lumen.player.ui.library
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -26,6 +27,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -55,16 +57,20 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.filled.Info
@@ -75,15 +81,20 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,22 +102,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -131,6 +149,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lumen.player.R
 import com.lumen.player.data.MediaLibrary
+import com.lumen.player.data.Prefs
 import com.lumen.player.data.SortField
 import com.lumen.player.data.VideoFolder
 import com.lumen.player.data.VideoItem
@@ -140,11 +159,13 @@ import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
 import com.lumen.player.util.Format
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(
     onPlay: (videos: List<VideoItem>, index: Int) -> Unit,
     onOpenFolder: (Long) -> Unit,
+    onCompat: (videos: List<VideoItem>, index: Int) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -200,6 +221,9 @@ fun LibraryScreen(
     // 两个视图各存各的滚动位置，顶栏背板强度直接从当前这个 state 读（见 headerScrimProgress）。
     val videosGrid = rememberLazyGridState()
     val foldersGrid = rememberLazyGridState()
+    val ptrState = rememberPullToRefreshState()
+    // 长按卡片唤出的操作面板（详情窗是它内部的一层，见 CardActionHost）
+    var sheet by remember { mutableStateOf<CardSheet?>(null) }
     val topPadding = with(LocalDensity.current) { barHeight.toDp() } +
         (if (compact) LumenSpacing.xs else LumenSpacing.m)
     // 导航栏的高度同样只进 contentPadding，滚到底时卡片仍会从导航栏下面穿过
@@ -233,17 +257,37 @@ fun LibraryScreen(
                         )
                 }
             ) { folders ->
-                LibraryContent(
-                    folders = folders,
-                    state = state,
-                    gridState = if (folders) foldersGrid else videosGrid,
-                    topPadding = topPadding,
-                    bottomPadding = bottomPadding,
-                    onPlay = onPlay,
-                    onOpenFolder = onOpenFolder,
-                    onGrant = { permissionLauncher.launch(MediaLibrary.permissions) },
-                    onOpenFile = { openDocumentLauncher.launch(arrayOf("*/*")) }
-                )
+                // 下拉刷新只在网格真的能滚的时候有意义（静态空状态 / 无权限页不派发嵌套滚动，
+                // 拉不动是正常的），刷新按钮因此保留着，滚动中也能用。
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing,
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.fillMaxSize(),
+                    indicator = {
+                        // 指示器默认贴在容器顶边，可这一页顶边就是浮层标题区（此刻背板还是透明的），
+                        // 转圈会和标题字叠一起。按顶栏实测高度往下挪，正好落在列表起始处上方。
+                        PullToRefreshDefaults.Indicator(
+                            state = ptrState,
+                            isRefreshing = state.refreshing,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = topPadding)
+                        )
+                    }
+                ) {
+                    LibraryContent(
+                        folders = folders,
+                        state = state,
+                        gridState = if (folders) foldersGrid else videosGrid,
+                        topPadding = topPadding,
+                        bottomPadding = bottomPadding,
+                        onPlay = onPlay,
+                        onOpenFolder = onOpenFolder,
+                        onGrant = { permissionLauncher.launch(MediaLibrary.permissions) },
+                        onOpenFile = { openDocumentLauncher.launch(arrayOf("*/*")) },
+                        onMore = { list, i -> sheet = CardSheet(list[i], list, i) }
+                    )
+                }
             }
 
             LibraryTopBar(
@@ -255,10 +299,7 @@ fun LibraryScreen(
                 compact = compact,
                 searching = searching,
                 foldersView = foldersView,
-                onSearch = {
-                    searching = !searching
-                    if (!searching) viewModel.setQuery("")
-                },
+                onSearch = { searching = !searching },
                 onQuery = viewModel::setQuery,
                 onSort = { showSortSheet = true },
                 onRefresh = { viewModel.refresh() },
@@ -274,6 +315,17 @@ fun LibraryScreen(
             onSelect = { viewModel.setSort(it); showSortSheet = false },
             onToggleOrder = { viewModel.toggleOrder() },
             onDismiss = { showSortSheet = false }
+        )
+
+        CardActionHost(
+            sheet = sheet,
+            hasProgress = sheet?.let { state.positions.containsKey(it.video.id) } == true,
+            onCompat = { list, index ->
+                // 交的是这份列表与这个下标：兼容页照同一份队列建队，连播才对得上
+                sheet = null
+                onCompat(list, index)
+            },
+            onDismiss = { sheet = null }
         )
     }
 }
@@ -353,6 +405,22 @@ private fun LibraryTopBar(
             )
         }
 
+        // 输入框收了、过滤词还在：必须把这枚胶囊摆出来。以前收起搜索会顺手清空关键词，
+        // 于是「我刚才筛的那批片」无声无息变回全量，看着像列表自己跳了；
+        // 现在保留过滤并明示，要清就在胶囊上点 ×。
+        // 位置跟着搜索框那一格——收起后如果跑到分段控件下面，用户找不着北。
+        AnimatedVisibility(
+            visible = !searching && state.query.isNotBlank(),
+            enter = fadeIn(LumenMotion.enter<Float>()) + expandVertically(LumenMotion.enter<IntSize>()),
+            exit = fadeOut(LumenMotion.exit<Float>()) + shrinkVertically(LumenMotion.exit<IntSize>())
+        ) {
+            FilterHint(
+                query = state.query,
+                onExpand = onSearch,
+                onClear = { onQuery("") }
+            )
+        }
+
         Spacer(Modifier.height(if (compact) LumenSpacing.xs else LumenSpacing.m))
 
         LumenTabBar(
@@ -364,9 +432,61 @@ private fun LibraryTopBar(
             compact = compact,
             onSelect = { onViewChange(it == 1) }
         )
+
         // 底边留一点呼吸空间，让分段控件不贴着那条线
         Spacer(Modifier.height(if (compact) LumenSpacing.s else LumenSpacing.m))
         HorizontalDivider(thickness = 1.dp, color = hairline)
+    }
+}
+
+/** 过滤提示胶囊：点文字重新展开改词，点 × 清掉过滤。 */
+@Composable
+private fun FilterHint(
+    query: String,
+    onExpand: () -> Unit,
+    onClear: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LumenSpacing.l, vertical = LumenSpacing.xs)
+            .clip(RoundedCornerShape(50))
+            .background(scheme.secondaryContainer)
+            .clickable(onClick = onExpand)
+            .padding(start = LumenSpacing.m, end = LumenSpacing.xs, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Outlined.Search,
+            contentDescription = null,
+            tint = scheme.onSecondaryContainer,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(LumenSpacing.s))
+        Text(
+            stringResource(R.string.filter_showing, query),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSecondaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            // 命中区比图形大一圈，顶栏上这颗 × 点不准很烦
+            Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClear),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = stringResource(R.string.filter_clear),
+                tint = scheme.onSecondaryContainer,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -490,7 +610,7 @@ private fun LibraryHeader(
     }
 }
 
-/** 搜索框：填充式胶囊，不用描边。 */
+/** 搜索框：填充式胶囊，不用描边。展开即自动聚焦并呼出键盘。 */
 @Composable
 private fun SearchField(
     query: String,
@@ -499,11 +619,22 @@ private fun SearchField(
 ) {
     val scheme = MaterialTheme.colorScheme
     val container = scheme.surfaceContainerHigh
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        // AnimatedVisibility 是先组合、下一帧才把节点挂进布局树，这一帧必须等：
+        // 提前 requestFocus 会抛「FocusRequester is not initialized」。
+        withFrameNanos { }
+        runCatching { focusRequester.requestFocus() }
+        // 程序化聚焦不带 touch 来源，系统不会自己弹键盘，得显式 show 一次
+        keyboard?.show()
+    }
     TextField(
         value = query,
         onValueChange = onChange,
         modifier = Modifier
             .fillMaxWidth()
+            .focusRequester(focusRequester)
             .padding(horizontal = LumenSpacing.l, vertical = LumenSpacing.m),
         placeholder = { Text(stringResource(R.string.search), style = MaterialTheme.typography.bodyLarge) },
         leadingIcon = {
@@ -625,6 +756,7 @@ private fun LibraryContent(
     folders: Boolean,
     state: LibraryUiState,
     gridState: LazyGridState,
+    onMore: (videos: List<VideoItem>, index: Int) -> Unit,
     topPadding: Dp,
     bottomPadding: Dp,
     onPlay: (List<VideoItem>, Int) -> Unit,
@@ -683,6 +815,7 @@ private fun LibraryContent(
             positions = state.positions,
             onPlay = onPlay,
             state = gridState,
+            onMore = onMore,
             topPadding = topPadding,
             bottomPadding = bottomPadding,
             header = { ListHeader(state, queue = videos, showFocus = true, onPlay = onPlay, onGrant = onGrant) }
@@ -761,6 +894,7 @@ fun VideoGrid(
     onPlay: (List<VideoItem>, Int) -> Unit,
     modifier: Modifier = Modifier,
     state: LazyGridState = rememberLazyGridState(),
+    onMore: ((videos: List<VideoItem>, index: Int) -> Unit)? = null,
     topPadding: Dp = LumenSpacing.gridPadding,
     bottomPadding: Dp = topPadding,
     header: (@Composable () -> Unit)? = null
@@ -782,11 +916,12 @@ fun VideoGrid(
             // 跨整行的头一行：和卡片同一个滚动容器，才能一起滚进状态栏后面
             item(key = "listHeader", span = { GridItemSpan(maxLineSpan) }) { header() }
         }
-        gridItemsIndexed(videos) { index, video ->
+        gridItemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
             PosterCard(
                 video = video,
                 positionMs = positions[video.id],
                 onClick = { onPlay(videos, index) },
+                onLongClick = onMore?.let { more -> { more(videos, index) } },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -803,9 +938,12 @@ fun PosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     titleMaxLines: Int = 2,
-    showMeta: Boolean = true
+    showMeta: Boolean = true,
+    // 放在 modifier 之后：ModifierParameter 这条 lint 要求 modifier 是第一个可选参数
+    onLongClick: (() -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     // 进度取原始比值：判断「看过没有 / 看完没有」都得拿真值，画条时再补最小宽度
     val fraction = if (positionMs != null && video.durationMs > 0) {
         (positionMs.toFloat() / video.durationMs).coerceIn(0f, 1f)
@@ -815,7 +953,18 @@ fun PosterCard(
         modifier
             .lumenPress(interaction, 0.97f)
             .clip(MaterialTheme.shapes.small)
-            .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
+            // 长按得真震一下：不震的话「呼出菜单」和「按久了没反应」手感上分不开
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                onClick = onClick,
+                onLongClick = onLongClick?.let { action ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        action()
+                    }
+                }
+            )
     ) {
         Box(
             Modifier
@@ -824,17 +973,18 @@ fun PosterCard(
         ) {
             PosterImage(video.uri)
 
-            // 四个角各说一件事：左上画质、右上观看状态、左下封装格式、右下时长
-            QualityBadges(video, Modifier.align(Alignment.TopStart).padding(6.dp))
-            WatchMark(fraction.takeIf { it > 0f }, Modifier.align(Alignment.TopEnd).padding(6.dp))
-            if (video.fileExtension.isNotEmpty()) {
+            // 画面上只留三样：左上 HDR（且仅有 HDR 时）、右上观看状态、右下时长。
+            // 原来四角全压满，最小 132dp 宽的卡上封面的可视面积被角标吃掉一大截；
+            // 画质与封装挪到标题下面一行，见下方 meta。
+            if (video.hdrTypes != 0) {
                 OverlayChip(
-                    video.fileExtension,
+                    stringResource(R.string.badge_hdr),
                     Modifier
-                        .align(Alignment.BottomStart)
+                        .align(Alignment.TopStart)
                         .padding(6.dp)
                 )
             }
+            WatchMark(fraction.takeIf { it > 0f }, Modifier.align(Alignment.TopEnd).padding(6.dp))
             if (video.durationMs > 0) {
                 val duration = Format.duration(video.durationMs / 1000)
                 if (duration.isNotEmpty()) {
@@ -863,13 +1013,24 @@ fun PosterCard(
             overflow = TextOverflow.Ellipsis
         )
         if (showMeta) {
-            Spacer(Modifier.height(LumenSpacing.xs))
-            MetaChips(
-                listOfNotNull(
-                    if (video.sizeBytes > 0) Format.size(video.sizeBytes) else null,
-                    Format.date(video.modifiedAt / 1000).takeIf { it.isNotEmpty() }
-                )
+            // 定高一行，不再用 FlowRow：换行会让同一屏里的卡片高矮不齐。
+            // 顺序按「先看是什么再看多大」排，窄屏被省略号截掉的是尾部的日期。
+            val meta = listOfNotNull(
+                video.fileExtension.takeIf { it.isNotEmpty() },
+                resolutionLabel(video.width, video.height),
+                if (video.sizeBytes > 0) Format.size(video.sizeBytes) else null,
+                Format.date(video.modifiedAt / 1000).takeIf { it.isNotEmpty() }
             )
+            if (meta.isNotEmpty()) {
+                Spacer(Modifier.height(LumenSpacing.xs))
+                Text(
+                    meta.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Spacer(Modifier.height(LumenSpacing.xs))
     }
@@ -879,7 +1040,14 @@ fun PosterCard(
 @Composable
 internal fun PosterImage(uri: Uri, modifier: Modifier = Modifier) {
     val bitmap = rememberVideoThumbnail(uri)
-    val crossfade = tween<Float>(LumenMotion.CROSSFADE_MS)
+    // 只留一个 alpha 动画：原来是两个 AnimatedVisibility 各挂一对 fadeIn/fadeOut，
+    // 快速滑动大库时每张卡多两组动画节点与两层子组合，换来的只是占位图的淡出——
+    // 让占位图一直在那儿、封面淡上来盖住它，视觉上一样，节点少一半。
+    val shown by animateFloatAsState(
+        targetValue = if (bitmap != null) 1f else 0f,
+        animationSpec = tween(LumenMotion.CROSSFADE_MS),
+        label = "posterFade"
+    )
 
     Box(
         modifier
@@ -887,23 +1055,21 @@ internal fun PosterImage(uri: Uri, modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
-        AnimatedVisibility(visible = bitmap == null, enter = fadeIn(crossfade), exit = fadeOut(crossfade)) {
-            Icon(
-                Icons.Filled.OndemandVideo,
+        Icon(
+            Icons.Filled.OndemandVideo,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(28.dp)
+        )
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = shown },
+                contentScale = ContentScale.Crop
             )
-        }
-        AnimatedVisibility(visible = bitmap != null, enter = fadeIn(crossfade), exit = fadeOut(crossfade)) {
-            bitmap?.let {
-                Image(
-                    bitmap = it,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
         }
     }
 }
@@ -1069,7 +1235,7 @@ fun FolderList(
         if (header != null) {
             item(key = "listHeader", span = { GridItemSpan(maxLineSpan) }) { header() }
         }
-        gridItemsIndexed(folders) { _, folder ->
+        gridItemsIndexed(folders, key = { _, folder -> folder.bucketId }) { _, folder ->
             FolderTile(folder, onOpen)
         }
     }
@@ -1390,6 +1556,188 @@ internal fun EmptyState(
             Spacer(Modifier.height(LumenSpacing.m))
             TextButton(onClick = onSecondary) {
                 Text(secondaryLabel, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            }
+        }
+    }
+}
+
+/** 长按卡片选中的那一条：连所在队列与下标一起存，兼容模式要照同一份队列建队。 */
+internal class CardSheet(val video: VideoItem, val queue: List<VideoItem>, val index: Int)
+
+/**
+ * 长按卡片之后的一整套浮层：操作面板 + 面板里点开的详情窗。
+ * 媒体库与文件夹详情页共用，两边只差「怎么建队、往哪跳」。
+ */
+@Composable
+internal fun CardActionHost(
+    sheet: CardSheet?,
+    hasProgress: Boolean,
+    onCompat: (videos: List<VideoItem>, index: Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val target = sheet ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var info by remember(target) { mutableStateOf(false) }
+
+    VideoActionSheet(
+        video = target.video,
+        // 没进度记录就不给「清除进度」这一行，点了也没东西可清
+        hasProgress = hasProgress,
+        onCompat = { onCompat(target.queue, target.index) },
+        onClear = {
+            scope.launch {
+                Prefs.clearPosition(context, target.video.id)
+                // 「继续观看」读的是同一份 positions，写下去焦点区自己就把这条摘掉了
+                Toast.makeText(context, R.string.clear_done, Toast.LENGTH_SHORT).show()
+            }
+            onDismiss()
+        },
+        onInfo = { info = true },
+        onDismiss = onDismiss
+    )
+    if (info) {
+        VideoInfoDialog(video = target.video, onDismiss = { info = false })
+    }
+}
+
+/**
+ * 卡片长按出来的操作面板。
+ * 只放「点击卡片做不到」的三件事：换引擎播、清这一条的进度、看它到底是什么文件。
+ * 故意不放「播放」——点一下就播了，菜单里再摆一颗是占位。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VideoActionSheet(
+    video: VideoItem,
+    hasProgress: Boolean,
+    onCompat: () -> Unit,
+    onClear: () -> Unit,
+    onInfo: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface
+    ) {
+        Column(Modifier.padding(bottom = LumenSpacing.xl)) {
+            Text(
+                video.displayName,
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(
+                    start = LumenSpacing.l,
+                    end = LumenSpacing.l,
+                    bottom = LumenSpacing.m
+                )
+            )
+            SheetAction(Icons.Filled.Bolt, stringResource(R.string.compat_entry), onCompat)
+            if (hasProgress) {
+                SheetAction(Icons.Filled.DeleteSweep, stringResource(R.string.clear_one_progress), onClear)
+            }
+            SheetAction(Icons.Filled.Info, stringResource(R.string.video_info), onInfo)
+        }
+    }
+}
+
+@Composable
+private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = LumenSpacing.l, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = scheme.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(LumenSpacing.l))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+    }
+}
+
+/** 视频详情：只列 MediaStore 真给得出的字段，缺的直接不占行，不放「未知」占位。 */
+@Composable
+internal fun VideoInfoDialog(video: VideoItem, onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val rows = buildList {
+        if (video.width > 0 && video.height > 0) {
+            add(stringResource(R.string.info_resolution) to "${video.width} × ${video.height}")
+        }
+        video.mimeType?.takeIf { it.isNotBlank() }
+            ?.let { add(stringResource(R.string.info_mime) to it) }
+        if (video.sizeBytes > 0) add(stringResource(R.string.info_size) to Format.size(video.sizeBytes))
+        if (video.durationMs > 0) {
+            Format.duration(video.durationMs / 1000).takeIf { it.isNotEmpty() }
+                ?.let { add(stringResource(R.string.info_duration) to it) }
+        }
+        Format.date(video.modifiedAt / 1000).takeIf { it.isNotEmpty() }
+            ?.let { add(stringResource(R.string.info_modified) to it) }
+        // SAF / 网络来源没有真实路径，这一行就不出现
+        video.dataPath?.takeIf { it.isNotBlank() }
+            ?.let { add(stringResource(R.string.info_path) to it) }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumenSpacing.xxl)
+        ) {
+            Column(Modifier.padding(LumenSpacing.xl)) {
+                Text(
+                    video.displayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = scheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(LumenSpacing.l))
+                Column(
+                    // 长路径会把窗撑高，所以先按剩余高度截住再让它自己滚
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(LumenSpacing.m)
+                ) {
+                    rows.forEach { (label, value) ->
+                        Column {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onBackground
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(LumenSpacing.m))
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        stringResource(R.string.close),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.primary
+                    )
+                }
             }
         }
     }

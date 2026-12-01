@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,18 +21,24 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -294,7 +302,9 @@ fun CompatScreen(activity: MainActivity, startIndex: Int = -1, onBack: () -> Uni
             exit = fadeOut(LumenMotion.exit<Float>()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 152.dp)
+                // 底栏从两层变三层（多出一排 chip，约 32dp + xs 间距），原来的 152dp
+                // 会让提示压在控制行上；按 16dp 网格抬到 192dp，仍旧落在底栏上方的空白区
+                .padding(bottom = 192.dp)
         ) {
             Text(
                 stringResource(R.string.compat_limits),
@@ -336,12 +346,22 @@ enum class CompatPanel { SPEED, AUDIO, SUBTITLE, ASPECT }
 
 @Composable
 private fun CompatTopBar(title: String, onBack: () -> Unit) {
+    // 顶栏原先只吃状态栏，横屏刘海/挖孔在左在右都会切掉返回键与「兼容」角标。
+    // 状态栏与挖孔取并集（union 是逐边取大，不是两段相加，所以顶部不会被算两遍），
+    // 再按边喂给 padding —— 没有用 windowInsetsPadding，因为它会连底部那条边一起加上，
+    // 而这里只想要 top / start / end。原来的 statusBarsPadding() 已经删掉，不与之叠加。
+    val insets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val direction = LocalLayoutDirection.current
     Row(
         Modifier
             .fillMaxWidth()
             .background(PlayerPalette.scrimTop)
-            .statusBarsPadding()
-            .padding(horizontal = LumenSpacing.l, vertical = LumenSpacing.s),
+            .padding(
+                start = LumenSpacing.l + insets.calculateLeftPadding(direction),
+                top = LumenSpacing.s + insets.calculateTopPadding(),
+                end = LumenSpacing.l + insets.calculateRightPadding(direction),
+                bottom = LumenSpacing.s
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CircleAction(
@@ -390,14 +410,62 @@ private fun CompatControls(
     }
     val labelMs = if (duration > 0L) (fraction * duration).toLong() else engine.positionMs
 
+    // 底栏改成与主播放页 BottomBar 同构的三层：播放控制 → 进度 → chip。
+    // 原来四枚 chip 和三枚圆钮挤在同一行，360~410dp 的手机竖屏必然挤压、chip 被压扁；
+    // 现在 chip 行横向可滚动，按内容排开，放不下就滑，不参与压缩。
+    // chip 放最下而不是进度条上方：一是与主播放页的阅读顺序一致，二是它离拇指最近，
+    // 进度条夹在两层控件中间反而更难瞄。
+    //
+    // 安全区：原来的 navigationBarsPadding() 换成「导航栏 ∪ 挖孔」的按边 padding，
+    // 是替换不是叠加（union 逐边取大，底部仍只算一次导航栏）；左右加上挖孔宽度，
+    // 横屏刘海不会再切掉首末两枚 chip。顶部那条边不取 —— 底栏不该因为刘海往上长一截。
+    val insets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val direction = LocalLayoutDirection.current
     Column(
         Modifier
             .fillMaxWidth()
             .background(PlayerPalette.scrimBottom)
-            .navigationBarsPadding()
-            .padding(horizontal = LumenSpacing.l, vertical = LumenSpacing.s)
+            .padding(
+                start = LumenSpacing.l + insets.calculateLeftPadding(direction),
+                end = LumenSpacing.l + insets.calculateRightPadding(direction),
+                top = LumenSpacing.s,
+                bottom = LumenSpacing.s + insets.calculateBottomPadding()
+            )
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LumenSpacing.m, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircleAction(
+                Icons.Filled.Replay10,
+                stringResource(R.string.compat_skip_back),
+                onClick = { engine.skip(-skipSeconds * 1_000L) },
+                size = 44.dp,
+                iconSize = 22.dp
+            )
+            CircleAction(
+                if (engine.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                stringResource(if (engine.isPlaying) R.string.pause else R.string.play),
+                onClick = { engine.playPause() },
+                size = 52.dp,
+                iconSize = 26.dp,
+                accented = true
+            )
+            CircleAction(
+                Icons.Filled.Forward10,
+                stringResource(R.string.compat_skip_forward),
+                onClick = { engine.skip(skipSeconds * 1_000L) },
+                size = 44.dp,
+                iconSize = 22.dp
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = LumenSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(Format.time(labelMs), color = PlayerPalette.control, fontSize = 12.sp)
             Slider(
                 value = fraction,
@@ -429,7 +497,9 @@ private fun CompatControls(
         Row(
             Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(top = LumenSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(LumenSpacing.s),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CompatChip(
@@ -444,36 +514,12 @@ private fun CompatControls(
                 label = engine.aspectRatio ?: stringResource(R.string.compat_scale_original),
                 active = engine.aspectRatio != null
             ) { onPanel(CompatPanel.ASPECT) }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LumenSpacing.m)) {
-                    CircleAction(
-                        Icons.Filled.Replay10,
-                        stringResource(R.string.compat_skip_back),
-                        onClick = { engine.skip(-skipSeconds * 1_000L) },
-                        size = 44.dp,
-                        iconSize = 22.dp
-                    )
-                    CircleAction(
-                        if (engine.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        stringResource(if (engine.isPlaying) R.string.pause else R.string.play),
-                        onClick = { engine.playPause() },
-                        size = 52.dp,
-                        iconSize = 26.dp,
-                        accented = true
-                    )
-                    CircleAction(
-                        Icons.Filled.Forward10,
-                        stringResource(R.string.compat_skip_forward),
-                        onClick = { engine.skip(skipSeconds * 1_000L) },
-                        size = 44.dp,
-                        iconSize = 22.dp
-                    )
-                }
-            }
             CompatChip(
                 label = "${trimSpeed(engine.speed)}x",
                 active = engine.speed != 1f
             ) { onPanel(CompatPanel.SPEED) }
+            // 滚动到底时最后一枚 chip 不该贴住屏幕边，补一段尾随留白
+            Spacer(Modifier.width(LumenSpacing.s))
         }
     }
 }

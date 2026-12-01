@@ -146,11 +146,16 @@ private fun DeviceList(
                 )
             )
         } else if (cast.devices.isNotEmpty()) {
+            // 列表吃掉面板里剩下的竖向空间：PanelScaffold 的内容本就处在一个 ColumnScope 里，
+            // 横屏侧栏又被 fillMaxHeight 撑成整屏高，写死的 140dp 只会把放得下的设备裁成两行。
+            // fill = false → 只按实际内容占高，1 台设备时面板不会被拉成整屏；
+            // 失败原因、cast_hint、刷新按钮都是不带 weight 的同级节点，Column 先量它们
+            // 再把剩余空间分给这一行，所以底部动作区永远留在屏内。
+            // weight 放在链首：父级读的是最外层节点的权重。竖屏另外保留原来的 300dp 上限——
+            // 底部弹层太高会把整个画面盖住，横屏侧栏本来就整屏高，不再另设上限。
+            val listModifier = Modifier.weight(1f, fill = false).fillMaxWidth()
             LazyColumn(
-                Modifier
-                    .fillMaxWidth()
-                    // 横屏面板整屏高，列表要留足下面的提示与按钮
-                    .heightIn(max = if (landscape) 140.dp else 300.dp)
+                if (landscape) listModifier else listModifier.heightIn(max = 300.dp)
             ) {
                 items(cast.devices, key = { it.id }) { device ->
                     DeviceRow(device = device, onClick = { onPick(device) })

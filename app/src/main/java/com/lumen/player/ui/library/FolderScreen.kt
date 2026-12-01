@@ -25,9 +25,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,7 +55,8 @@ import com.lumen.player.util.Format
 fun FolderScreen(
     bucketId: Long,
     onBack: () -> Unit,
-    onPlay: (videos: List<VideoItem>, index: Int) -> Unit
+    onPlay: (videos: List<VideoItem>, index: Int) -> Unit,
+    onCompat: (videos: List<VideoItem>, index: Int) -> Unit
 ) {
     val context = LocalContext.current
     val factory = remember(context) {
@@ -66,6 +71,9 @@ fun FolderScreen(
     // 于是卡片能一路滚进状态栏，而首屏又不会被系统栏和标题挡住。
     var barHeight by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
+    val ptrState = rememberPullToRefreshState()
+    // 长按卡片唤出的操作面板（详情窗是它内部的一层，见 CardActionHost）
+    var sheet by remember { mutableStateOf<CardSheet?>(null) }
     val topPadding = with(LocalDensity.current) { barHeight.toDp() } + LumenSpacing.m
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
         LumenSpacing.gridPadding
@@ -79,30 +87,44 @@ fun FolderScreen(
                 .fillMaxSize()
                 .padding(insets)
         ) {
-            when {
-                state.loading -> ShimmerGrid(topPadding, bottomPadding)
-
-                videos.isEmpty() -> Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(top = topPadding)
-                ) {
-                    EmptyState(
-                        icon = Icons.Filled.Folder,
-                        text = stringResource(R.string.empty_no_videos),
-                        primaryLabel = stringResource(R.string.back),
-                        onPrimary = onBack
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = ptrState,
+                        isRefreshing = state.refreshing,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding)
                     )
                 }
+            ) {
+                when {
+                    state.loading -> ShimmerGrid(topPadding, bottomPadding)
 
-                else -> VideoGrid(
-                    videos = videos,
-                    positions = state.positions,
-                    onPlay = onPlay,
-                    state = gridState,
-                    topPadding = topPadding,
-                    bottomPadding = bottomPadding
-                )
+                    videos.isEmpty() -> Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(top = topPadding)
+                    ) {
+                        EmptyState(
+                            icon = Icons.Filled.Folder,
+                            text = stringResource(R.string.empty_no_videos),
+                            primaryLabel = stringResource(R.string.back),
+                            onPrimary = onBack
+                        )
+                    }
+
+                    else -> VideoGrid(
+                        videos = videos,
+                        positions = state.positions,
+                        onPlay = onPlay,
+                        state = gridState,
+                        onMore = { list, index -> sheet = CardSheet(list[index], list, index) },
+                        topPadding = topPadding,
+                        bottomPadding = bottomPadding
+                    )
+                }
             }
 
             FolderTopBar(
@@ -113,6 +135,17 @@ fun FolderScreen(
                 folder = folder,
                 videos = videos,
                 onBack = onBack
+            )
+
+            CardActionHost(
+                sheet = sheet,
+                hasProgress = sheet?.let { state.positions.containsKey(it.video.id) } == true,
+                onCompat = { list, index ->
+                    // 交的是这个文件夹的列表与下标：兼容页照同一份队列建队，连播才对得上
+                    sheet = null
+                    onCompat(list, index)
+                },
+                onDismiss = { sheet = null }
             )
         }
     }

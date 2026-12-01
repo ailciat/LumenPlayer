@@ -53,6 +53,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,6 +75,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -128,6 +131,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
 import com.lumen.player.R
+import com.lumen.player.data.VideoItem
 import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
 import com.lumen.player.ui.theme.PlayerPalette
@@ -758,6 +762,7 @@ private fun BottomBar(
         )
         ChipRow(
             controller = controller,
+            mediaCount = mediaCount,
             subtitleStyleCustom = subtitleStyleCustom,
             modifier = Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else LumenSpacing.xs)
         )
@@ -767,6 +772,7 @@ private fun BottomBar(
 @Composable
 private fun ChipRow(
     controller: PlayerUiController,
+    mediaCount: Int,
     subtitleStyleCustom: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -797,6 +803,15 @@ private fun ChipRow(
             active = controller.panel == Panel.AUDIO,
             onClick = { controller.openPanel(Panel.AUDIO) }
         )
+        // 只有一个文件时没有「集」可选，这时候摆出来只是颗点了没反应的按钮
+        if (mediaCount > 1) {
+            ActionChip(
+                icon = Icons.Filled.PlaylistPlay,
+                label = stringResource(R.string.panel_queue),
+                active = controller.panel == Panel.QUEUE,
+                onClick = { controller.openPanel(Panel.QUEUE) }
+            )
+        }
         ActionChip(
             icon = Icons.Filled.FormatSize,
             label = stringResource(R.string.subtitle_style),
@@ -1583,6 +1598,103 @@ private fun trackSubtitle(group: Tracks.Group, panel: Panel): String? {
         else -> listOfNotNull(language.takeIf { it != format.label?.toString()?.uppercase() })
     }
     return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+}
+
+/**
+ * 选集面板。
+ *
+ * 换集走 Player.seekToDefaultPosition：播放器进页面时就建好单了，
+ * 这里只要把指针挪过去。重建队列反而会把进度记忆、字幕偏移那套按集记账的状态打断。
+ */
+@Composable
+fun QueuePanel(
+    videos: List<VideoItem>,
+    currentIndex: Int,
+    onSelect: (Int) -> Unit,
+    landscape: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    PanelScaffold(
+        landscape = landscape,
+        title = stringResource(R.string.panel_queue),
+        onDismiss = onDismiss,
+        modifier = modifier
+    ) {
+        // 面板整体是个按内容收高的 Column，weight(fill = false) = 「有多少剩余空间就用多少」：
+        // 集数少就贴着内容收，集数多到自己滚动，不会把底部留白顶掉。
+        val first = currentIndex.coerceIn(0, (videos.size - 1).coerceAtLeast(0))
+        LazyColumn(
+            state = rememberLazyListState(initialFirstVisibleItemIndex = first),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .padding(horizontal = LumenSpacing.m, vertical = LumenSpacing.xs)
+        ) {
+            // 队列不会中途重排，但同一集重进播放页时 id 才是稳定标识
+            itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
+                QueueRow(
+                    video = video,
+                    number = index + 1,
+                    current = index == currentIndex,
+                    onClick = { onSelect(index) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(
+    video: VideoItem,
+    number: Int,
+    current: Boolean,
+    onClick: () -> Unit
+) {
+    val fill by animateColorAsState(
+        targetValue = if (current) PlayerPalette.accent.copy(alpha = 0.18f) else Color.Transparent,
+        animationSpec = LumenMotion.snappy<Color>(),
+        label = "queueRowFill"
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = LumenSpacing.m, vertical = LumenSpacing.s),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "$number",
+            color = if (current) PlayerPalette.accent else PlayerPalette.controlDim,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(28.dp)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                video.displayName,
+                color = if (current) PlayerPalette.accent else PlayerPalette.control,
+                fontSize = 15.sp,
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val meta = listOfNotNull(
+                stringResource(R.string.now_playing).takeIf { current },
+                Format.duration(video.durationMs / 1000).takeIf { it.isNotEmpty() },
+                if (video.sizeBytes > 0) Format.size(video.sizeBytes) else null
+            )
+            Text(
+                meta.joinToString(" · "),
+                color = if (current) PlayerPalette.accent.copy(alpha = 0.85f) else PlayerPalette.controlDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 private fun trimSpeed(speed: Float): String =

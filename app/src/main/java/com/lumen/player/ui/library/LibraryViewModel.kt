@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 data class LibraryUiState(
@@ -32,7 +33,13 @@ data class LibraryUiState(
      * id → 最后一次播放的 wall-clock 毫秒。跟 positions 一样只是附加情报，
      * 缺了也不能影响列表渲染，所以给空 Map 兜底，别处构造 LibraryUiState 也不会崩。
      */
-    val lastPlayed: Map<Long, Long> = emptyMap()
+    val lastPlayed: Map<Long, Long> = emptyMap(),
+    /**
+     * 正在重查媒体库（下拉刷新 / 点刷新 / 回前台补扫）。
+     * 与 loading 分开：loading 只管首屏骨架屏，重查时列表内容还在，
+     * 把它设成 true 会让整个网格换成骨架、闪一下像清空了。
+     */
+    val refreshing: Boolean = false
 ) {
     /** 按当前排序与搜索词整理后的视频。 */
     val visibleVideos: List<VideoItem>
@@ -98,6 +105,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val ascendingState = MutableStateFlow(false)
     private val queryState = MutableStateFlow("")
     private val refreshSignal = MutableStateFlow(0)
+    private val refreshingState = MutableStateFlow(false)
     private var lastRefreshAt = 0L
 
     /**
@@ -107,14 +115,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * flatMapLatest 才是这里要的语义：信号一跳，整条订阅重来（重新注册 + 立即重查）。
      */
     val state: StateFlow<LibraryUiState> = combine(
-        refreshSignal.flatMapLatest { library.videos() },
+        // 查询结果一落地就把「刷新中」关掉：videos() 前面挂着 debounce(300)，
+        // 首条 emission 必然是这次重查的产物，不会把上一次的值误当成新结果。
+        refreshSignal.flatMapLatest { library.videos().onEach { refreshingState.value = false } },
         Prefs.positions(application),
         // 最后播放时间：焦点区要靠它排序，缺了也不影响其余渲染
         Prefs.lastPlayed(application),
+        refreshingState,
         combine(sortState, ascendingState, queryState) { sort, asc, query ->
             Triple(sort, asc, query)
         }
-    ) { videos, positions, lastPlayed, sortTuple ->
+    ) { videos, positions, lastPlayed, refreshing, sortTuple ->
         val (sort, ascending, query) = sortTuple
         LibraryUiState(
             videos = videos,
@@ -126,7 +137,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             loading = false,
             hasPermission = MediaLibrary.hasPermission(application),
             partialAccess = MediaLibrary.partialAccess(application),
-            lastPlayed = lastPlayed
+            lastPlayed = lastPlayed,
+            refreshing = refreshing
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
@@ -150,6 +162,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** 重新查一遍媒体库：权限授予后、回到前台、用户点刷新都用它。 */
     fun refresh() {
         lastRefreshAt = SystemClock.elapsedRealtime()
+        refreshingState.value = true
         refreshSignal.value = refreshSignal.value + 1
     }
 

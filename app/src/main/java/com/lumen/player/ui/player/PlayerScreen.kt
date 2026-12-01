@@ -87,6 +87,7 @@ import com.lumen.player.R
 import com.lumen.player.data.Prefs
 import com.lumen.player.data.Settings
 import com.lumen.player.data.SubtitleSize
+import com.lumen.player.data.VideoItem
 import com.lumen.player.player.PlayQueue
 import com.lumen.player.player.Playback
 import com.lumen.player.ui.cast.CastManager
@@ -367,6 +368,12 @@ fun PlayerScreen(
                 controller = controller,
                 settings = settings,
                 cast = cast,
+                episodes = queue.videos,
+                onPickEpisode = { index ->
+                    // 只挪播放指针：队列已经建好，setMediaItems 会把当前集的进度和字幕偏移一起清掉
+                    player.seekToDefaultPosition(index)
+                    controller.closePanel()
+                },
                 onCastPick = { device ->
                     queue.videos.getOrNull(player.currentMediaItemIndex)
                         ?.let { cast.cast(device, it) }
@@ -573,6 +580,8 @@ private fun PanelLayer(
     controller: PlayerUiController,
     settings: Settings,
     cast: CastManager,
+    episodes: List<VideoItem>,
+    onPickEpisode: (Int) -> Unit,
     onCastPick: (DLNACast.Device) -> Unit,
     onCastDisconnect: () -> Unit,
     modifier: Modifier = Modifier
@@ -617,6 +626,18 @@ private fun PanelLayer(
                 Panel.AUDIO -> TrackPanel(controller, Panel.AUDIO, landscape, panelModifier)
                 Panel.SUBTITLE_STYLE ->
                     SubtitleStylePanel(controller, settings, landscape, panelModifier)
+                Panel.QUEUE -> QueuePanel(
+                    videos = episodes,
+                    currentIndex = controller.mediaIndex,
+                    // 点「正在播的这一集」不该把进度抹回片头（seekToDefaultPosition 就是回到 0），
+                    // 所以它只负责收起面板。
+                    onSelect = { index ->
+                        if (index == controller.mediaIndex) controller.closePanel() else onPickEpisode(index)
+                    },
+                    landscape = landscape,
+                    onDismiss = { controller.closePanel() },
+                    modifier = panelModifier
+                )
                 Panel.CAST -> CastPanel(
                     cast = cast,
                     landscape = landscape,

@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
  */
 enum class ScaleMode { FIT, ZOOM, FILL, ASPECT_16_9, ASPECT_4_3 }
 
-enum class Panel { SPEED, SUBTITLE, AUDIO, SUBTITLE_STYLE, SCALE, CAST }
+enum class Panel { SPEED, SUBTITLE, AUDIO, SUBTITLE_STYLE, SCALE, QUEUE, CAST }
 
 /** 屏幕上的临时提示。 */
 sealed interface Hud {
@@ -114,6 +114,12 @@ class PlayerUiController(
     var needsCompat by mutableStateOf(false)
         private set
     var title by mutableStateOf("")
+        private set
+    /**
+     * 当前是队列里的第几个。`player.currentMediaItemIndex` 本身不是可观察状态，
+     * 面板开着时切集不会触发重算，所以这里镜像一份给选集面板做高亮。
+     */
+    var mediaIndex by mutableIntStateOf(0)
         private set
     var videoAspect by mutableFloatStateOf(0f)
         private set
@@ -281,6 +287,8 @@ class PlayerUiController(
                 Player.STATE_READY -> {
                     errorMessage = null
                     needsCompat = false
+                    // 建单时序号可能没挪动，播放器不会补发 transition，这里兜一次
+                    mediaIndex = player.currentMediaItemIndex
                 }
                 Player.STATE_ENDED -> {
                     clearRememberedPosition()
@@ -315,6 +323,7 @@ class PlayerUiController(
             reason: Int
         ) {
             if (disposed || rewindingInternally) return
+            mediaIndex = player.currentMediaItemIndex
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !autoPlayNext) {
                 stopAtCurrentEnd()
                 return
@@ -355,6 +364,7 @@ class PlayerUiController(
             player.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty()
         )
         trackedId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: -1L
+        mediaIndex = player.currentMediaItemIndex
         speed = player.playbackParameters.speed
         refreshDuration()
         positionMs = player.currentPosition.coerceAtLeast(0L)

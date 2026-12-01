@@ -120,6 +120,12 @@ fun LumenRoot(
                     PlayQueue.set(videos, index)
                     navController.navigate(Route.PLAYER) { launchSingleTop = true }
                 },
+                // 长按卡片里的「用兼容模式播放」：照样建队，只是入口换成 libVLC 那一页，
+                // 连播与进度记忆因此和主播放页完全一致
+                onCompat = { videos, index ->
+                    PlayQueue.set(videos, index)
+                    navController.navigate(Route.compat(index)) { launchSingleTop = true }
+                },
                 onOpenFolder = { navController.navigate(Route.folder(it)) },
                 onOpenSettings = { navController.navigate(Route.SETTINGS) }
             )
@@ -135,6 +141,11 @@ fun LumenRoot(
                 onPlay = { videos, index ->
                     PlayQueue.set(videos, index)
                     navController.navigate(Route.PLAYER) { launchSingleTop = true }
+                },
+                // 长按卡片里的「用兼容模式播放」：与视频库同一套建队方式，连播与进度记忆都对得上
+                onCompat = { videos, index ->
+                    PlayQueue.set(videos, index)
+                    navController.navigate(Route.compat(index)) { launchSingleTop = true }
                 }
             )
         }
