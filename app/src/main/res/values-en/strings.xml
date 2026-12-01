@@ -78,6 +78,7 @@
     <string name="err_timeout">Reading timed out - the network may be too slow, or the file is on another machine</string>
     <string name="err_decoder">This device cannot decode that audio or video track</string>
     <string name="err_container">Unsupported container or codec on this device (try another file, or cast it to a TV)</string>
+    <string name="err_startup">The player could not start; retry or pick another file</string>
     <string name="subtitles_auto">None selected</string>
     <string name="loading">Loading</string>
     <string name="play_failed">Playback failed: %1$s</string>
@@ -118,6 +119,7 @@
     <string name="compat_limits">No picture-in-picture, casting or subtitle styling here — it is a fallback for files the system decoder rejects</string>
     <string name="compat_failed">Compatibility mode failed too: %1$s</string>
     <string name="compat_error_reason">libVLC could not decode this file</string>
+    <string name="compat_engine_unavailable">The libVLC playback engine could not start</string>
     <string name="compat_failed_hint">The file may be corrupt, or use a container neither engine supports</string>
     <string name="compat_entry">Try compatibility mode</string>
     <string name="compat_skip_back">Rewind</string>

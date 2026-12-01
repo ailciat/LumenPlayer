@@ -3,6 +3,7 @@ package com.lumen.player.player
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -10,7 +11,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lumen.player.R
-import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
@@ -26,6 +26,8 @@ import java.io.File
  * 也不参与投屏与画中画（那两个都依赖 Media3 的 `PlayerView` 与时间线语义）。
  * 只有两种情况会被拉起来：ExoPlayer 报解码类错误，或者用户在设置里把兼容模式设为默认。
  *
+ * LibVLC 本身来自进程级单例 [VlcEngine]；本类只持有自己的 [MediaPlayer]，
+ * 且必须等播放页稳定后由 [init] 创建，不在构造 / 组合 / 动画帧里碰 native。
  * 生命周期绑在播放页上：[release] 之后实例不可复用。
  */
 class CompatPlayer(private val context: Context) {
@@ -67,8 +69,7 @@ class CompatPlayer(private val context: Context) {
 
     /* ------------------------------------------------------------ 引擎 */
 
-    private val libVLC: LibVLC = LibVLC(context, vlcOptions())
-    private val player: MediaPlayer = MediaPlayer(libVLC)
+    private var player: MediaPlayer? = null
     private var layout: VLCVideoLayout? = null
     private var media: Media? = null
 
@@ -80,37 +81,46 @@ class CompatPlayer(private val context: Context) {
     private var descriptor: ParcelFileDescriptor? = null
     private var released = false
 
-    init {
-        player.setEventListener { event -> handle(event) }
-    }
-
     /**
-     * 起播参数。
-     * · `--sub-autodetect-file=0`：libVLC 默认会自己扫同目录字幕，但 fd 播放时它扫不到；
-     *   App 本身已经按同名优先级嗅探过一轮，这里统一关掉，免得字幕轨出现两份。
-     * · `--no-video-title-show`：切轨时不在画面上打轨道名。
-     * · `--network-caching=1500`：兼容模式也会放 http / rtsp，留 1.5 秒缓冲。
+     * 在播放页稳定后（LaunchedEffect）调用，只建一次 [MediaPlayer]。
+     * 返回 false 时 [errorMessage] 已经填好，界面直接展示即可。
      */
-    private fun vlcOptions(): ArrayList<String> = arrayListOf(
-        "--quiet",
-        "--sub-autodetect-file=0",
-        "--no-video-title-show",
-        "--network-caching=1500",
-        "--file-caching=300"
-    )
+    fun init(): Boolean {
+        if (released) return false
+        if (player != null) return true
+        errorMessage = null
+        val engine = VlcEngine.get(context)
+        if (engine == null) {
+            Log.e(Tag, "LibVLC unavailable")
+            errorMessage = context.getString(R.string.compat_engine_unavailable)
+            return false
+        }
+        val created = runCatching { MediaPlayer(engine) }
+            .onFailure { Log.e(Tag, "MediaPlayer creation failed", it) }
+            .getOrNull()
+        if (created == null) {
+            errorMessage = context.getString(R.string.compat_engine_unavailable)
+            return false
+        }
+        created.setEventListener { event -> handle(event) }
+        player = created
+        // 页面可能已经先挂上了画面容器，这里补一次 attach
+        layout?.let { target -> runCatching { created.attachViews(target, null, false, false) } }
+        return true
+    }
 
     /** 把画面挂到 [VLCVideoLayout] 上，库内部自己塞 SurfaceView 并跟随布局变化。 */
     fun attach(target: VLCVideoLayout) {
         if (released || layout === target) return
         detach()
         layout = target
-        runCatching { player.attachViews(target, null, false, false) }
+        player?.let { runCatching { it.attachViews(target, null, false, false) } }
     }
 
     fun detach() {
         if (layout == null) return
         layout = null
-        runCatching { player.detachViews() }
+        player?.let { runCatching { it.detachViews() } }
     }
 
     /**
@@ -128,18 +138,27 @@ class CompatPlayer(private val context: Context) {
             runCatching { descriptor?.close() }
             return
         }
-        closeMedia()
         errorMessage = null
         positionMs = 0L
         durationMs = 0L
         buffering = true
+        closeMedia()
+
+        val engine = VlcEngine.get(context)
+        val session = player
+        if (engine == null || session == null) {
+            runCatching { descriptor?.close() }
+            buffering = false
+            fail()
+            return
+        }
 
         val local = path?.takeIf { it.isNotBlank() && File(it).isFile }
         val remote = uri?.scheme?.lowercase()?.takeIf { it in NetworkSchemes }
         val source = when {
-            local != null -> runCatching { Media(libVLC, Uri.fromFile(File(local))) }.getOrNull()
-            remote != null -> runCatching { Media(libVLC, uri!!) }.getOrNull()
-            descriptor != null -> runCatching { Media(libVLC, descriptor.fileDescriptor) }.getOrNull()
+            local != null -> runCatching { Media(engine, Uri.fromFile(File(local))) }.getOrNull()
+            remote != null -> runCatching { Media(engine, uri!!) }.getOrNull()
+            descriptor != null -> runCatching { Media(engine, descriptor.fileDescriptor) }.getOrNull()
             else -> null
         }
         if (source == null) {
@@ -154,11 +173,11 @@ class CompatPlayer(private val context: Context) {
             // 续播位置用 VLC 自己的 start-time 落，比 play() 之后立刻改 time 可靠
             //（那一刻输入源还没打开，seek 会被丢掉）
             if (startMs > 1_000L) source.addOption(":start-time=$startMs")
-            player.setMedia(source)
-            subtitles.forEach { player.addSlave(IMedia.Slave.Type.Subtitle, it, false) }
+            session.setMedia(source)
+            subtitles.forEach { session.addSlave(IMedia.Slave.Type.Subtitle, it, false) }
             applyAspect()
-            player.play()
-            if (speed != 1f) player.setRate(speed)
+            session.play()
+            if (speed != 1f) session.setRate(speed)
         }
         if (opened.isFailure) {
             closeMedia()
@@ -174,31 +193,33 @@ class CompatPlayer(private val context: Context) {
 
     fun playPause() {
         if (released) return
-        if (player.isPlaying) player.pause() else player.play()
+        val session = player ?: return
+        if (session.isPlaying) session.pause() else session.play()
     }
 
     fun seekTo(ms: Long) {
         if (released) return
         val target = if (durationMs > 0L) ms.coerceIn(0L, durationMs) else ms.coerceAtLeast(0L)
         positionMs = target
-        runCatching { player.time = target }
+        runCatching { player?.time = target }
     }
 
     fun skip(deltaMs: Long) {
         if (released) return
-        seekTo(player.time + deltaMs)
+        seekTo((player?.time ?: 0L) + deltaMs)
     }
 
     /** 与 [MediaPlayer.setRate] 同名：Kotlin 侧不能叫 setSpeed，会和 speed 属性的 setter 撞签名。 */
     fun setRate(value: Float) {
         speed = value
-        if (!released) runCatching { player.setRate(value) }
+        if (!released) player?.let { runCatching { it.setRate(value) } }
     }
 
     /** [id] 传 -1 表示关掉这一类轨道。 */
     fun selectAudio(id: Int) {
         if (released) return
-        if (runCatching { player.setAudioTrack(id) }.isSuccess) {
+        val session = player ?: return
+        if (runCatching { session.setAudioTrack(id) }.isSuccess) {
             selectedAudioId = id
             tracksVersion++
         }
@@ -206,7 +227,8 @@ class CompatPlayer(private val context: Context) {
 
     fun selectSubtitle(id: Int) {
         if (released) return
-        if (runCatching { player.setSpuTrack(id) }.isSuccess) {
+        val session = player ?: return
+        if (runCatching { session.setSpuTrack(id) }.isSuccess) {
             selectedSpuId = id
             tracksVersion++
         }
@@ -216,7 +238,7 @@ class CompatPlayer(private val context: Context) {
     fun shiftSubtitle(deltaMs: Long) {
         val next = (subtitleDelayMs + deltaMs).coerceIn(-MaxSubtitleDelayMs, MaxSubtitleDelayMs)
         subtitleDelayMs = next
-        if (!released) runCatching { player.setSpuDelay(next * 1_000L) }
+        if (!released) player?.let { runCatching { it.setSpuDelay(next * 1_000L) } }
     }
 
     fun setAspect(value: String?) {
@@ -227,11 +249,11 @@ class CompatPlayer(private val context: Context) {
 
     private fun applyAspect() {
         if (released) return
-        runCatching { player.setAspectRatio(aspectRatio) }
+        player?.let { runCatching { it.setAspectRatio(aspectRatio) } }
     }
 
-    fun audioTracks(): List<Track> = tracks(player.audioTracks)
-    fun subtitleTracks(): List<Track> = tracks(player.spuTracks)
+    fun audioTracks(): List<Track> = tracks(player?.audioTracks)
+    fun subtitleTracks(): List<Track> = tracks(player?.spuTracks)
 
     private fun tracks(array: Array<MediaPlayer.TrackDescription>?): List<Track> =
         array?.map { Track(it.id, it.name.orEmpty()) }.orEmpty()
@@ -239,12 +261,13 @@ class CompatPlayer(private val context: Context) {
     /** 轮询兜底：只靠事件的话，个别版本的时间戳会滞后，进度条就卡住不动。 */
     fun tick() {
         if (released) return
+        val session = player ?: return
         if (durationMs <= 0L) {
-            val length = runCatching { player.length }.getOrDefault(0L)
+            val length = runCatching { session.length }.getOrDefault(0L)
             if (length > 0L) durationMs = length
         }
         if (!isPlaying) return
-        val time = runCatching { player.time }.getOrDefault(0L)
+        val time = runCatching { session.time }.getOrDefault(0L)
         if (time > 0L) positionMs = time
     }
 
@@ -254,7 +277,7 @@ class CompatPlayer(private val context: Context) {
             MediaPlayer.Event.Playing -> {
                 isPlaying = true
                 buffering = false
-                if (durationMs <= 0L) durationMs = runCatching { player.length }.getOrDefault(0L)
+                if (durationMs <= 0L) durationMs = runCatching { player?.length ?: 0L }.getOrDefault(0L)
             }
             MediaPlayer.Event.Paused -> isPlaying = false
             MediaPlayer.Event.Stopped -> {
@@ -276,8 +299,8 @@ class CompatPlayer(private val context: Context) {
             MediaPlayer.Event.ESDeleted,
             MediaPlayer.Event.ESSelected -> {
                 tracksVersion++
-                selectedSpuId = runCatching { player.spuTrack }.getOrDefault(-1)
-                selectedAudioId = runCatching { player.audioTrack }.getOrDefault(-1)
+                selectedSpuId = runCatching { player?.spuTrack ?: -1 }.getOrDefault(-1)
+                selectedAudioId = runCatching { player?.audioTrack ?: -1 }.getOrDefault(-1)
             }
             MediaPlayer.Event.EndReached -> {
                 isPlaying = false
@@ -297,15 +320,24 @@ class CompatPlayer(private val context: Context) {
         errorMessage = context.getString(R.string.compat_error_reason)
     }
 
+    /** 起播链路里的意外异常：留下堆栈，同时复用同一条可见错误，别让异常穿到主线程。 */
+    fun reportFailure(error: Throwable) {
+        Log.e(Tag, "compat startup failed", error)
+        errorMessage = context.getString(R.string.compat_error_reason)
+    }
+
     fun release() {
         if (released) return
         released = true
         detach()
-        player.setEventListener(null)
-        runCatching { player.stop() }
+        player?.let { session ->
+            session.setEventListener(null)
+            runCatching { session.stop() }
+        }
         closeMedia()
-        runCatching { player.release() }
-        runCatching { libVLC.release() }
+        player?.let { runCatching { it.release() } }
+        player = null
+        // 全局 LibVLC 归 [VlcEngine] 管，这里只放掉 MediaPlayer
         onEnded = null
     }
 
@@ -317,6 +349,7 @@ class CompatPlayer(private val context: Context) {
     }
 
     companion object {
+        private const val Tag = "CompatPlayer"
         /** 兼容模式能直接喂给 libVLC 的网络协议；`content://` 与 `file://` 走另两条路。 */
         private val NetworkSchemes = setOf("http", "https", "rtsp", "rtmp", "rtp", "udp")
         private const val USER_AGENT = "LumenPlayer/1.3.0"

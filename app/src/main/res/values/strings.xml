@@ -80,6 +80,7 @@
     <string name="err_timeout">读取超时，可能是网络太慢或文件在另一台机器上</string>
     <string name="err_decoder">这个机器的解码器不支持这条音/视频轨</string>
     <string name="err_container">容器或编码格式本机不支持（试别的文件，或投屏给电视放）</string>
+    <string name="err_startup">播放器初始化失败，请重试或换一个文件</string>
     <string name="subtitles_auto">不显示（可手动选择）</string>
     <string name="loading">加载中</string>
     <string name="play_failed">播放失败：%1$s</string>
@@ -121,6 +122,7 @@
     <string name="compat_limits">兼容模式下没有画中画、投屏与字幕样式，仅用于播放失败时的兜底</string>
     <string name="compat_failed">兼容模式也没能播放：%1$s</string>
     <string name="compat_error_reason">libVLC 未能解码这个文件</string>
+    <string name="compat_engine_unavailable">libVLC 播放引擎未能启动</string>
     <string name="compat_failed_hint">文件可能已损坏，或使用了两种引擎都不支持的封装方式</string>
     <string name="compat_entry">用兼容模式播放</string>
     <string name="compat_skip_back">快退</string>

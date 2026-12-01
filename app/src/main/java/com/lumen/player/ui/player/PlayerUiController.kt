@@ -561,12 +561,26 @@ class PlayerUiController(
     }
 
     fun retry() {
+        // 起播就没能装进队列时，prepare() 什么都不会做，别让加载圈空转
+        if (player.mediaItemCount == 0) {
+            errorMessage = context.getString(R.string.err_startup)
+            isBuffering = false
+            controlsVisible = true
+            return
+        }
         errorMessage = null
         needsCompat = false
         endedOnCurrent = false
         isBuffering = true
-        player.prepare()
-        player.play()
+        // 重试也可能同步抛（例如队列已经空了），同样转成卡片而不是崩主线程
+        runCatching {
+            player.prepare()
+            player.play()
+        }.onFailure { error ->
+            isBuffering = false
+            controlsVisible = true
+            errorMessage = error.message ?: context.getString(R.string.err_startup)
+        }
     }
 
     fun toggleControls() {

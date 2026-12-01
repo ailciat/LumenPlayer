@@ -95,6 +95,7 @@ import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
 import com.lumen.player.ui.theme.PlayerPalette
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -199,17 +200,26 @@ fun CompatScreen(activity: MainActivity, startIndex: Int = -1, onBack: () -> Uni
 
     /* --------------------------------------------------------- 起播 */
 
-    LaunchedEffect(index, retryToken) {
+    // 引擎必须等页面稳定后再建：CompatPlayer 构造时不再碰 native，
+    // libVLC / MediaPlayer 都在这里创建，失败也只会转成页面上的错误提示。
+    LaunchedEffect(engine, index, retryToken) {
         val video = queue.videos.getOrNull(index) ?: return@LaunchedEffect
         // 换集前先把上一集的进度写下去，引擎随后就被新媒体顶掉了
         persist(engine, saveScope, context, queue.videos.getOrNull(index - 1), settings)
-        val start = if (settings.rememberPosition && !settings.incognito && video.id > 0) {
-            Prefs.positions(context).first()[video.id] ?: 0L
-        } else {
-            0L
+        runCatching {
+            if (!engine.init()) return@runCatching
+            val start = if (settings.rememberPosition && !settings.incognito && video.id > 0) {
+                Prefs.positions(context).first()[video.id] ?: 0L
+            } else {
+                0L
+            }
+            val prepared = prepare(context, video)
+            engine.open(prepared.uri, prepared.path, prepared.descriptor, prepared.subtitles, start)
+        }.onFailure { error ->
+            // 退页 / 换集时取消协程不是错误，别再往已经销毁的页面上贴提示
+            if (error is CancellationException) throw error
+            engine.reportFailure(error)
         }
-        val prepared = prepare(context, video)
-        engine.open(prepared.uri, prepared.path, prepared.descriptor, prepared.subtitles, start)
     }
 
     LaunchedEffect(engine) {

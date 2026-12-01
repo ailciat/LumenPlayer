@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.content.res.Configuration
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -98,6 +99,7 @@ import com.lumen.player.ui.theme.PlayerPalette
 import com.yinnho.upnpcast.DLNACast
 import java.io.File
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -230,27 +232,34 @@ fun PlayerScreen(
         if (awaitNextLayout(host)) push()
     }
 
-    // 装载播放队列与上次播放位置
+    // 装载播放队列与上次播放位置。任何一步同步抛异常（列表为空、索引越界、
+    // 解码器不支持…）都转成页面上的错误卡片，不能让它穿到主线程把进程带走。
     LaunchedEffect(queue) {
         if (queue.isEmpty) return@LaunchedEffect
-        val items = withContext(Dispatchers.IO) { Playback.buildMediaItems(context, queue.videos) }
-        val current = queue.videos.getOrNull(queue.startIndex)
-        // 文件在列表里但磁盘上已经没了（被别的 App 移走 / 清垃圾删掉）：
-        // ExoPlayer 只会回一个笼统的 ERROR_IO，这里先说清楚，省得以为文件损坏
-        current?.dataPath?.takeIf { it.isNotBlank() }?.let { path ->
-            val gone = withContext(Dispatchers.IO) { !File(path).exists() }
-            if (gone) controller.showError(context.getString(R.string.err_file_missing))
-        }
-        // 首帧的 settings 还是默认值，这里取一次真值，避免记住进度关掉却仍然续播
-        val resume = withContext(Dispatchers.IO) { Prefs.settings(context).first() }.rememberPosition
+        runCatching {
+            val items = withContext(Dispatchers.IO) { Playback.buildMediaItems(context, queue.videos) }
+            val current = queue.videos.getOrNull(queue.startIndex)
+            // 文件在列表里但磁盘上已经没了（被别的 App 移走 / 清垃圾删掉）：
+            // ExoPlayer 只会回一个笼统的 ERROR_IO，这里先说清楚，省得以为文件损坏
+            current?.dataPath?.takeIf { it.isNotBlank() }?.let { path ->
+                val gone = withContext(Dispatchers.IO) { !File(path).exists() }
+                if (gone) controller.showError(context.getString(R.string.err_file_missing))
+            }
+            // 首帧的 settings 还是默认值，这里取一次真值，避免记住进度关掉却仍然续播
+            val resume = withContext(Dispatchers.IO) { Prefs.settings(context).first() }.rememberPosition
 
-        var startPosition = 0L
-        if (resume && current != null && current.id > 0) {
-            startPosition = Prefs.positions(context).first()[current.id] ?: 0L
+            var startPosition = 0L
+            if (resume && current != null && current.id > 0) {
+                startPosition = Prefs.positions(context).first()[current.id] ?: 0L
+            }
+            player.setMediaItems(items, queue.startIndex, startPosition)
+            player.prepare()
+            if (startPosition > 0L) resumeTip = true
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+            Log.e(Tag, "media3 startup failed", error)
+            controller.showError(error.message ?: context.getString(R.string.err_startup))
         }
-        player.setMediaItems(items, queue.startIndex, startPosition)
-        player.prepare()
-        if (startPosition > 0L) resumeTip = true
     }
 
     // 进度轮询
@@ -765,3 +774,5 @@ private fun ErrorCard(
         }
     }
 }
+
+private const val Tag = "PlayerScreen"

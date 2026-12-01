@@ -1,3 +1,57 @@
+Lumen 播放器 v1.4.2（versionCode 11）
+包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
+release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.1。
+
+安装
+----
+下载本 zip → 解压 → 安装里面的 LumenPlayer-v1.4.2-release.apk。
+装完打开 设置 → 版本号应当显示 1.4.2。
+
+v1.4.2 相对 v1.4.1 的改动
+------------------------
+这一版治的是「兼容模式点开就闪退」，外加把两条起播链路改成出错可见而不是崩进程。
+（补丁来自外部提交，已逐处复核后落地；下面写清它到底改了什么、为什么。）
+
+一、进程级 LibVLC 单例（崩溃根因）
+· 旧写法：CompatPlayer 在主构造属性里 new LibVLC(context, options())，而这个对象是
+  CompatScreen 里 remember { CompatPlayer(context) } 建出来的——也就是说 native 实例的创建点
+  落在 Compose 的组合过程里。release() 虽然也调了 libVLC.release()，但 libVLC 的实例释放是
+  异步的（native 主循环线程、音频输出、attach 过的 SurfaceView 都还没真走完），来回进出几次
+  兼容模式，libvlc_new 就会开始返回 NULL，Java 侧抛 IllegalStateException——
+  而抛点正在组合/动画帧里，异常直接穿过 Choreographer 把进程带走，表现是「点开文件瞬间闪退」。
+· 新写法：新增 VlcEngine（进程内只建一份 LibVLC，用 applicationContext，创建失败返回 null
+  并留下 Log.e）。CompatPlayer 不再持有 LibVLC，只持有自己的 MediaPlayer；
+  MediaPlayer 的创建从「构造即建」改成显式 init()，由播放页的 LaunchedEffect 在页面稳定后调用，
+  幂等（已建就直接返回 true）。页面退出只 release MediaPlayer，全局那份 LibVLC 不动。
+· 代价说清楚：全局 LibVLC 一旦建起来就活到进程结束，不会被回收。这是有意的取舍——
+  VLC 官方 Android 端也是同一个进程共用一份实例；换来的是「进出兼容模式不再累积 native 实例」。
+· attach 时序补了一刀：如果 VLCVideoLayout 在 init() 之前就挂上来了，init() 里补一次
+  attachViews，不会因为「先有容器后建引擎」而黑屏。
+· 起播失败不再抛：open() 里拿不到引擎或 MediaPlayer 时，关掉 fd、停掉 buffering、走既有那条
+  compat_error_reason 可见提示；init() 失败则给新文案「libVLC 播放引擎未能启动」。
+
+二、两条起播链路转「可见错误」
+· 兼容模式：CompatScreen 的起播 LaunchedEffect 整段包进 runCatching（键位加了 engine），
+  意外异常经 reportFailure() 记 Log.e 并复用既有错误文案。
+  CancellationException 一律原样抛出——退页 / 换集时的取消不是错误，
+  不该往已经销毁的页面上贴提示。
+· 主播放页：PlayerScreen 装载队列那段（buildMediaItems / 读设置 / setMediaItems / prepare）
+  同样包起来，失败转成页面上的错误卡片（新文案「播放器初始化失败，请重试或换一个文件」），
+  不再让一次同步异常带走进程。播放页的「重试」也补了同样的处理：
+  队列压根没装进去（mediaItemCount == 0）时不再让加载圈空转，prepare/play 抛异常时回落到错误卡片。
+
+验证到哪一步
+------------
+· 已验证：assembleRelease 通过；lintRelease 仍是 0 error / 22 warning（同一批，无新增）；
+  test/run.sh 39 项全过；中英文案各 192 条 + 1 条复数，两边键集完全一致；
+  release APK 的 dex 里核对到新增日志锚点（libvlc_new failed / compat startup failed /
+  media3 startup failed）与两条新文案，ABI 仍只有 arm64-v8a / armeabi-v7a。
+· 包体 47,814,850 B（v1.4.1 为 47,813,410 B）。
+· 未验证：这台机器上没有手机、也没有能播 RMVB 的那类文件。也就是这次真正要治的那个现象
+  ——反复进出兼容模式后还闪不闪退、libVLC 起不来时页面是否只出提示不崩——
+  只能在设备上确认。麻烦按这个顺序试：进兼容模式放一个文件 → 退出 → 再进 → 再退 → 再进，
+  来回六七次；然后故意点一个系统解码器不认的文件走「用兼容模式播放」。
+
 Lumen 播放器 v1.4.1（versionCode 10）
 包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
 release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.0。
