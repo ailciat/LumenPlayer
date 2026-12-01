@@ -25,8 +25,8 @@ android {
         applicationId = "com.lumen.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.4.0"
+        versionCode = 10
+        versionName = "1.4.1"
         resourceConfigurations += setOf("zh", "en")
 
         // 兼容模式（libVLC）带 4 个 ABI 会让包体涨到 200MB 以上，

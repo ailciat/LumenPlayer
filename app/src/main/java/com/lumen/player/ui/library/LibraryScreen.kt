@@ -102,7 +102,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -149,7 +148,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lumen.player.R
 import com.lumen.player.data.MediaLibrary
-import com.lumen.player.data.Prefs
 import com.lumen.player.data.SortField
 import com.lumen.player.data.VideoFolder
 import com.lumen.player.data.VideoItem
@@ -159,7 +157,6 @@ import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
 import com.lumen.player.util.Format
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(
@@ -262,6 +259,10 @@ fun LibraryScreen(
                 PullToRefreshBox(
                     isRefreshing = state.refreshing,
                     onRefresh = viewModel::refresh,
+                    // 必须把外面这只 state 交进去：Indicator 读的就是它。
+                    // 让 PullToRefreshBox 自己 remember 一只的话，下拉进度写在盒子内部那份状态里，
+                    // 指示器全程不动，直到松手 isRefreshing 翻成 true 才突然闪出来。
+                    state = ptrState,
                     modifier = Modifier.fillMaxSize(),
                     indicator = {
                         // 指示器默认贴在容器顶边，可这一页顶边就是浮层标题区（此刻背板还是透明的），
@@ -325,6 +326,7 @@ fun LibraryScreen(
                 sheet = null
                 onCompat(list, index)
             },
+            onClearProgress = { video -> viewModel.clearProgress(video.id) },
             onDismiss = { sheet = null }
         )
     }
@@ -1573,11 +1575,11 @@ internal fun CardActionHost(
     sheet: CardSheet?,
     hasProgress: Boolean,
     onCompat: (videos: List<VideoItem>, index: Int) -> Unit,
+    onClearProgress: (VideoItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     val target = sheet ?: return
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var info by remember(target) { mutableStateOf(false) }
 
     VideoActionSheet(
@@ -1586,11 +1588,13 @@ internal fun CardActionHost(
         hasProgress = hasProgress,
         onCompat = { onCompat(target.queue, target.index) },
         onClear = {
-            scope.launch {
-                Prefs.clearPosition(context, target.video.id)
-                // 「继续观看」读的是同一份 positions，写下去焦点区自己就把这条摘掉了
-                Toast.makeText(context, R.string.clear_done, Toast.LENGTH_SHORT).show()
-            }
+            // 写入必须落在 ViewModel 的 viewModelScope 里。要是在这儿 rememberCoroutineScope
+            // 然后 launch：那个作用域挂在 CardActionHost 的组合上，而下一行的 onDismiss 立刻把
+            // sheet 置空 → 本函数提前 return → 作用域被取消，DataStore 那次 edit 稍慢一点就整笔
+            // 丢掉，进度看着清了、列表一刷新又回来。
+            onClearProgress(target.video)
+            // 「继续观看」读的是同一份 positions，写下去焦点区自己就把这条摘掉了
+            Toast.makeText(context, R.string.clear_done, Toast.LENGTH_SHORT).show()
             onDismiss()
         },
         onInfo = { info = true },

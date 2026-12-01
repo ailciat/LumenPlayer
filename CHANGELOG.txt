@@ -1,3 +1,36 @@
+Lumen 播放器 v1.4.1（versionCode 10）
+包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
+release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.0。
+
+安装
+----
+下载本 zip → 解压 → 安装里面的 LumenPlayer-v1.4.1-release.apk。
+装完打开 设置 → 版本号应当显示 1.4.1。
+
+v1.4.1 相对 v1.4.0 的改动
+------------------------
+只修 v1.4.0 里两个真 bug，都在这一版新加的界面上。
+
+· 下拉刷新的转圈不出来。两处 PullToRefreshBox（媒体库、文件夹详情页）漏传了 state = ptrState：
+  盒子没收到外部状态就自己 remember 一份，下拉位移全写进它内部那份，而 Indicator 读的是外面那只
+  ptrState——于是下拉整程什么都看不见，松手 isRefreshing 翻成 true 才突然闪一个圈。
+  现在两处的盒子与指示器共用同一只 state。
+· 长按面板里的「清除播放进度」有可能整笔丢掉。那行原本是 CardActionHost 内部
+  rememberCoroutineScope + launch，而紧跟着的 onDismiss 把 sheet 置空，本函数下一帧就走
+  target = sheet ?: return 退出组合——作用域被取消，DataStore 那次 edit 稍慢一点就会被
+  JobCancellationException 打断：Toast 说清了，列表一刷新进度又回来。
+  现在写入收口到 LibraryViewModel.clearProgress()，跑在 viewModelScope 上，面板关掉、
+  甚至退出这一页都不影响它落盘；UI 只负责那声 Toast。
+
+验证到哪一步
+------------
+· 已验证：assembleRelease 通过；lintRelease 仍是 0 error / 22 warning（同一批，无新增）；
+  test/run.sh 39 项全过；debug 包里核对到 LibraryViewModel.clearProgress 存在，
+  release 的 resources.arsc 里 12 条新文案都在；ABI 仍只有 arm64-v8a / armeabi-v7a。
+· 包体 47,813,410 B（v1.4.0 为 47,812,294 B）。
+· 未验证：仍然没有真机 / 模拟器。下拉时指示器跟不跟手、清除进度后焦点区摘掉那条的时机，
+  需要你在设备上确认。
+
 Lumen 播放器 v1.4.0（versionCode 9）
 包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
 release 包已用 debug 密钥签名，可直接覆盖安装旧版本。

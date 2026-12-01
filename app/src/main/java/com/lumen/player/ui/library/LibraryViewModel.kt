@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class LibraryUiState(
     val videos: List<VideoItem> = emptyList(),
@@ -164,6 +165,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         lastRefreshAt = SystemClock.elapsedRealtime()
         refreshingState.value = true
         refreshSignal.value = refreshSignal.value + 1
+    }
+
+    /**
+     * 清掉一条影片的观看记录（长按卡片面板里的「清除播放进度」）。
+     * 写在 viewModelScope 而不是调用方的组合作用域：面板一收，组合里的协程就跟着取消了，
+     * 那次 DataStore 编辑可能整笔丢掉；viewModelScope 不受组合影响，退出这一页也打断不了它。
+     */
+    fun clearProgress(videoId: Long) {
+        // 非法 id 由 Prefs.clearPosition 自己挡掉，这里不再重复判一次
+        // 成员函数里拿不到主构造器的 application（那是 AndroidViewModel 的私有属性），走 getApplication()
+        viewModelScope.launch { Prefs.clearPosition(getApplication(), videoId) }
     }
 
     /**

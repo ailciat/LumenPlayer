@@ -90,6 +90,9 @@ fun FolderScreen(
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
+                // 指示器读的是外面这只 state，必须一并交进盒子：盒子自己 remember 一份的话，
+                // 下拉位移全写进它内部那份，转圈整程不动，松手才突然闪出来。
+                state = ptrState,
                 modifier = Modifier.fillMaxSize(),
                 indicator = {
                     PullToRefreshDefaults.Indicator(
@@ -145,6 +148,7 @@ fun FolderScreen(
                     sheet = null
                     onCompat(list, index)
                 },
+                onClearProgress = { video -> viewModel.clearProgress(video.id) },
                 onDismiss = { sheet = null }
             )
         }

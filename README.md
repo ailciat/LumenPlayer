@@ -60,11 +60,11 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 
 ## 包体
 
-libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,812,294 B ≈ 45.6MiB**（v1.4.0），代价是首次安装时系统要解压这些库。
+libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,813,410 B ≈ 45.6MiB**（v1.4.1），代价是首次安装时系统要解压这些库。
 
 | | 大小 |
 | --- | --- |
-| release APK（arm64-v8a + armeabi-v7a） | 47,812,294 B ≈ 45.6 MiB |
+| release APK（arm64-v8a + armeabi-v7a） | 47,813,410 B ≈ 45.6 MiB |
 | 其中 libvlc.so（压缩后，两个 ABI 合计） | 41.96 MB（21,739,278 + 20,216,619） |
 
 如果只要默认引擎、不需要兼容模式，把 `app/build.gradle.kts` 里的 `org.videolan.android:libvlc-all` 与 `ndk { abiFilters ... }` 删掉即可回到 3MB 级别、且不限制 ABI——`CompatPlayer` / `CompatScreen` 会因此编译不过，一并删掉这两个文件。
