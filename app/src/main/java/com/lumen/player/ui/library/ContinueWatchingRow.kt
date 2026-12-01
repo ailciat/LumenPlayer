@@ -47,7 +47,7 @@ import com.lumen.player.util.Format
  * 「继续观看」焦点横滑区。
  * 它被塞进影片网格的第一行（跨整行），而不是常驻在列表上方：
  * 续播是回头看的场景，占死首屏不如让它跟着片单一起滚走。
- * 滚过顶栏下缘时，卡片会被那条实色顶栏干净地切住（见 rememberHeaderScrim / LibraryTopBar）。
+ * 滚过顶栏下缘时，卡片会被那条实色顶栏干净地切住（见 headerScrimProgress / LibraryTopBar）。
  *
  * 区块底部自带一条 1dp 分界：它与下面的影片网格同属一个滚动容器、行间距只有 24dp，
  * 没有这条线时两块在深色主题上几乎粘成一片。

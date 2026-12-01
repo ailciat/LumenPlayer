@@ -2,8 +2,6 @@ package com.lumen.player.ui.library
 
 
 import android.app.Application
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +16,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
@@ -45,7 +45,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lumen.player.R
 import com.lumen.player.data.VideoFolder
 import com.lumen.player.data.VideoItem
-import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
 import com.lumen.player.util.Format
 @Composable
@@ -66,7 +65,7 @@ fun FolderScreen(
     // 与视频库同一套沉浸布局：标题浮在列表之上，列表自己用 contentPadding 让位，
     // 于是卡片能一路滚进状态栏，而首屏又不会被系统栏和标题挡住。
     var barHeight by remember { mutableIntStateOf(0) }
-    val scrim = rememberHeaderScrim(barHeight)
+    val gridState = rememberLazyGridState()
     val topPadding = with(LocalDensity.current) { barHeight.toDp() } + LumenSpacing.m
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
         LumenSpacing.gridPadding
@@ -80,42 +79,37 @@ fun FolderScreen(
                 .fillMaxSize()
                 .padding(insets)
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(scrim.modifier)
-            ) {
-                when {
-                    state.loading -> ShimmerGrid(topPadding, bottomPadding)
+            when {
+                state.loading -> ShimmerGrid(topPadding, bottomPadding)
 
-                    videos.isEmpty() -> Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(top = topPadding)
-                    ) {
-                        EmptyState(
-                            icon = Icons.Filled.Folder,
-                            text = stringResource(R.string.empty_no_videos),
-                            primaryLabel = stringResource(R.string.back),
-                            onPrimary = onBack
-                        )
-                    }
-
-                    else -> VideoGrid(
-                        videos = videos,
-                        positions = state.positions,
-                        onPlay = onPlay,
-                        topPadding = topPadding,
-                        bottomPadding = bottomPadding
+                videos.isEmpty() -> Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = topPadding)
+                ) {
+                    EmptyState(
+                        icon = Icons.Filled.Folder,
+                        text = stringResource(R.string.empty_no_videos),
+                        primaryLabel = stringResource(R.string.back),
+                        onPrimary = onBack
                     )
                 }
+
+                else -> VideoGrid(
+                    videos = videos,
+                    positions = state.positions,
+                    onPlay = onPlay,
+                    state = gridState,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding
+                )
             }
 
             FolderTopBar(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .onSizeChanged { barHeight = it.height },
-                scrim = scrim,
+                scrimState = gridState,
                 folder = folder,
                 videos = videos,
                 onBack = onBack
@@ -127,23 +121,16 @@ fun FolderScreen(
 /** 文件夹页顶栏：与视频库同一套——滚起来是实色栏 + 一条底边细线，停在顶部时完全透明。 */
 @Composable
 private fun FolderTopBar(
-    scrim: HeaderScrim,
+    scrimState: LazyGridState,
     folder: VideoFolder?,
     videos: List<VideoItem>,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tone by animateColorAsState(
-        targetValue = scheme.surface.copy(alpha = scrim.progress.floatValue),
-        animationSpec = tween(LumenMotion.ENTER_MS),
-        label = "folderBarScrim"
-    )
-    val hairline by animateColorAsState(
-        targetValue = scheme.outlineVariant.copy(alpha = scrim.progress.floatValue),
-        animationSpec = tween(LumenMotion.ENTER_MS),
-        label = "folderBarHairline"
-    )
+    val progress = headerScrimProgress(scrimState)
+    val tone = scheme.surface.copy(alpha = progress)
+    val hairline = scheme.outlineVariant.copy(alpha = progress)
     Column(
         modifier
             .fillMaxWidth()

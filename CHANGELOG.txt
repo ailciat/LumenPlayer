@@ -1,3 +1,46 @@
+Lumen 播放器 v1.3.1（versionCode 8）
+包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
+release 包已用 debug 密钥签名，可直接覆盖安装旧版本。
+
+安装
+----
+下载本 zip → 解压 → 安装里面的 LumenPlayer-v1.3.1-release.apk。
+装完打开 设置 → 版本号应当显示 1.3.1。
+
+v1.3.1 相对 v1.3.0 的改动
+------------------------
+只修一处，但这是你截图里那个：媒体库往下滚时顶栏没有变成实色，影片卡片一路压在「我的视频」标题上。
+
+· 旧做法的问题：v1.2.1 起背板强度来自 nestedScroll——父层 Box 挂一条 NestedScrollConnection，
+  在 onPostScroll 里把网格自己消费掉的 consumed.y 累加到 0~1。这条机制成立的前提是
+  「每一次滚动都会沿嵌套滚动链回调到这一层」，而它一旦漏掉（第一帧之前就已经在滚、
+  链路上有横向容器、部分 ROM 的滚动实现），累计值就永远停在 0，背板永远透明。
+  你看到的效果就是这种「一次都没累加」的状态。
+· 新做法：不再猜滚了多少，直接问网格自己「还能不能往回滚」。LazyGridState.canScrollBackward
+  是网格每次布局主动写回的快照状态，true 就等于内容已经离开顶部。背板 = 一段 160ms 的
+  animateFloatAsState(0f→1f)，颜色直接按它取 alpha，顺手把原来叠在上面的第二层
+  animateColorAsState 去掉（两层缓动串起来，卡片都压上来了颜色还没到位）。
+· 为此把网格的滚动状态提到调用方：视频页 / 文件夹页各持一个 rememberLazyGridState() 传给
+  VideoGrid / FolderList，文件夹详情页同理。附带一个行为变化：两个标签页现在各存各的滚动位置，
+  切回去不再从头开始（以前切走即销毁）。
+· 文件夹详情页顶栏走的是同一个 headerScrimProgress，两页一起改，观感保持一致。
+· 版面没动：contentPadding、卡片尺寸、那条 1dp 底边线都是 v1.2.1 的样子，这次只补背板本身。
+· 一点提醒：如果机器上装的其实还是 1.2.0 或更早的包，也会看到同样的现象（那时背板是
+  「上实下透」的渐变，等于没遮挡）。装完先看 设置 → 版本号是不是 1.3.1。
+
+验证到哪一步
+------------
+· 已验证：assembleRelease 通过；lintRelease 仍是 0 error / 22 warning，与 v1.3.0 完全同一批
+  （依赖版本提示 11 条、未使用资源 4 条、启动器用色 2 条、PiP 建议 1 条、ChromeOsAbiSupport 1 条、
+  mipmap-anydpi-v26 目录名 1 条、ModifierParameter 2 条），没有新增；test/run.sh 39 项套接字断言全过；
+  APK 内仍只有 arm64-v8a / armeabi-v7a 两个 ABI。
+· 包体 47,758,018 B（v1.3.0 为 47,757,406 B，多出的 612 字节就是这点改动）。
+· canScrollBackward 与 rememberLazyGridState 都在依赖里的 aar 上核对过（foundation-android 1.9.4
+  的 LazyGridState 有 getCanScrollBackward，且它是 mutableStateOf 支撑、由每次布局结果写回），
+  源码语义也读过：它是 padding-aware 的，静止在顶部时必为 false，不会出现「没滚就变灰」。
+· 未验证：这台机器上没有手机、没有模拟器。滚动那一瞬背板跟不跟手、回弹时会不会闪、
+  切标签页时新强度对不对，仍需你在设备上确认。
+
 Lumen 播放器 v1.3.0（versionCode 7）
 包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
 release 包已用 debug 密钥签名，可直接覆盖安装旧版本。

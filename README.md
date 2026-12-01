@@ -11,6 +11,7 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 - 顶部「继续观看」焦点横滑区：最多 3 张，按最后一次播放的时间排序，播到 97% 以上视为看完、不再出现。
 - 卡片统一 16:9 缩略图，角标显示分辨率 / HDR / 容器格式 / 时长，右上角一个轻量记号区分已播与未播。
 - 回到前台自动补扫，顶栏也有手动刷新；Android 14+ 处于「仅所选视频」授权时给出提示条与扩大授权入口。
+- 顶栏是浮层：列表停在顶部时背板完全透明（画面铺到状态栏），一旦滚起来就铺成整块实色 `surface` 并带一条 1dp 底边线，卡片被栏的下缘干净切住。强度取自网格自己的 `LazyGridState.canScrollBackward`，不再靠嵌套滚动累计。
 
 **播放**
 - Media3 ExoPlayer：倍速、内嵌字幕与多音轨切换、画面比例五档（适应 / 放大 / 填满 / 16:9 / 4:3）、双指捏合自由缩放加单指平移。
@@ -54,11 +55,11 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 
 ## 包体
 
-libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,757,406 B ≈ 45.5MiB**，代价是首次安装时系统要解压这些库。
+libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,758,018 B ≈ 45.5MiB**（v1.3.1），代价是首次安装时系统要解压这些库。
 
 | | 大小 |
 | --- | --- |
-| release APK（arm64-v8a + armeabi-v7a） | 47,757,406 B ≈ 45.5 MiB |
+| release APK（arm64-v8a + armeabi-v7a） | 47,758,018 B ≈ 45.5 MiB |
 | 其中 libvlc.so（压缩后，两个 ABI 合计） | 41.96 MB（21,739,278 + 20,216,619） |
 
 如果只要默认引擎、不需要兼容模式，把 `app/build.gradle.kts` 里的 `org.videolan.android:libvlc-all` 与 `ndk { abiFilters ... }` 删掉即可回到 3MB 级别、且不限制 ABI——`CompatPlayer` / `CompatScreen` 会因此编译不过，一并删掉这两个文件。

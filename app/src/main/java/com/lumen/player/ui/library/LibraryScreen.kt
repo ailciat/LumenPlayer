@@ -50,9 +50,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,9 +87,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,9 +103,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -200,13 +197,14 @@ fun LibraryScreen(
     // 顶栏改成浮层：列表铺满整屏、卡片能一路滑进状态栏后面，
     // 而「不被系统栏和标题挡住」这件事交给 contentPadding 去做。
     var barHeight by remember { mutableIntStateOf(0) }
-    val scrim = rememberHeaderScrim(barHeight)
+    // 两个视图各存各的滚动位置，顶栏背板强度直接从当前这个 state 读（见 headerScrimProgress）。
+    val videosGrid = rememberLazyGridState()
+    val foldersGrid = rememberLazyGridState()
     val topPadding = with(LocalDensity.current) { barHeight.toDp() } +
         (if (compact) LumenSpacing.xs else LumenSpacing.m)
     // 导航栏的高度同样只进 contentPadding，滚到底时卡片仍会从导航栏下面穿过
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
         LumenSpacing.gridPadding
-    LaunchedEffect(foldersView) { scrim.progress.floatValue = 0f }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -217,47 +215,42 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(insets)
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(scrim.modifier)
-            ) {
-                AnimatedContent(
-                    targetState = foldersView,
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopStart,
-                    label = "libraryViews",
-                    transitionSpec = {
-                        val direction = if (targetState) 1 else -1
-                        (
-                            slideInHorizontally(LumenMotion.slide<IntOffset>()) { width ->
-                                direction * width / 4
-                            } + fadeIn(tween<Float>(LumenMotion.TAB_MS))
-                            ) togetherWith (
-                            slideOutHorizontally(LumenMotion.slide<IntOffset>()) { width ->
-                                -direction * width / 4
-                            } + fadeOut(tween<Float>(LumenMotion.TAB_MS))
-                            )
-                    }
-                ) { folders ->
-                    LibraryContent(
-                        folders = folders,
-                        state = state,
-                        topPadding = topPadding,
-                        bottomPadding = bottomPadding,
-                        onPlay = onPlay,
-                        onOpenFolder = onOpenFolder,
-                        onGrant = { permissionLauncher.launch(MediaLibrary.permissions) },
-                        onOpenFile = { openDocumentLauncher.launch(arrayOf("*/*")) }
-                    )
+            AnimatedContent(
+                targetState = foldersView,
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopStart,
+                label = "libraryViews",
+                transitionSpec = {
+                    val direction = if (targetState) 1 else -1
+                    (
+                        slideInHorizontally(LumenMotion.slide<IntOffset>()) { width ->
+                            direction * width / 4
+                        } + fadeIn(tween<Float>(LumenMotion.TAB_MS))
+                        ) togetherWith (
+                        slideOutHorizontally(LumenMotion.slide<IntOffset>()) { width ->
+                            -direction * width / 4
+                        } + fadeOut(tween<Float>(LumenMotion.TAB_MS))
+                        )
                 }
+            ) { folders ->
+                LibraryContent(
+                    folders = folders,
+                    state = state,
+                    gridState = if (folders) foldersGrid else videosGrid,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                    onPlay = onPlay,
+                    onOpenFolder = onOpenFolder,
+                    onGrant = { permissionLauncher.launch(MediaLibrary.permissions) },
+                    onOpenFile = { openDocumentLauncher.launch(arrayOf("*/*")) }
+                )
             }
 
             LibraryTopBar(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .onSizeChanged { barHeight = it.height },
-                scrim = scrim,
+                scrimState = if (foldersView) foldersGrid else videosGrid,
                 state = state,
                 compact = compact,
                 searching = searching,
@@ -286,43 +279,29 @@ fun LibraryScreen(
 }
 
 /**
- * 顶栏滚动渐层的强度来源。
- * 用 nestedScroll 累计「列表自己消费掉的滚动距离」：Lazy 网格没有可靠的绝对 offset
- * （首整行滚出视野后 firstVisibleItemIndex 会跳、offset 归零），而这里只关心滚了多少，
- * 累加 consumed.y 最直观，fling 阶段也照样有逐帧回调。
+ * 顶栏背板强度：0f = 完全透明（停在顶部，画面一路铺到状态栏），1f = 实色栏 + 底边细线。
+ *
+ * 这里直接问网格自己「还能不能往回滚」，而不是用 nestedScroll 去累计滚了多少：
+ * 累计值只要漏掉一次回调（列表不在那条嵌套滚动链上、或第一帧之前就已经在滚）
+ * 就会永远停在 0，于是卡片从顶栏底下一直压到标题上——真机上看到的正是这个。
+ * canScrollBackward 是网格每次布局自己写回的快照状态：拖拽、fling、回弹、
+ * 内容变短都跟得上，且只在「离没离开顶部」翻转时触发重组，不用逐帧重画顶栏。
  */
-internal class HeaderScrim(
-    val progress: MutableFloatState,
-    val modifier: Modifier
-)
-
 @Composable
-internal fun rememberHeaderScrim(barHeightPx: Int): HeaderScrim {
-    val progress = remember { mutableFloatStateOf(0f) }
-    // 普通数组而非 State：写入它不需要触发重绘，只是给回调算百分比用。
-    // 分母取栏高的 55% 而不是整栏：滚过半栏就该让背板彻底到位，再晚用户已经看到
-    // 卡片压在标题字上了。
-    val bounds = remember { IntArray(1) { 1 } }
-    bounds[0] = (barHeightPx * 0.55f).toInt().coerceAtLeast(1)
-    val connection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y != 0f) {
-                    progress.floatValue =
-                        (progress.floatValue + consumed.y / bounds[0]).coerceIn(0f, 1f)
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    return HeaderScrim(progress, remember(connection) { Modifier.nestedScroll(connection) })
+internal fun headerScrimProgress(scrimState: LazyGridState): Float {
+    val progress by animateFloatAsState(
+        targetValue = if (scrimState.canScrollBackward) 1f else 0f,
+        animationSpec = tween(LumenMotion.ENTER_MS),
+        label = "headerScrim"
+    )
+    return progress
 }
 
 /** 浮在列表之上的标题区：滚起来之后是一整块**实色**栏 + 一条底边细线，内容从栏下面穿过去时
  * 会被这条边干净地切住；停在顶部时背板完全透明，画面一路铺到状态栏。 */
 @Composable
 private fun LibraryTopBar(
-    scrim: HeaderScrim,
+    scrimState: LazyGridState,
     state: LibraryUiState,
     compact: Boolean,
     searching: Boolean,
@@ -336,19 +315,13 @@ private fun LibraryTopBar(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    // 强度直接跟手，颜色再补一段短 tween，避免快速回滚时背板一闪一闪
-    val tone by animateColorAsState(
-        targetValue = scheme.surface.copy(alpha = scrim.progress.floatValue),
-        animationSpec = tween(LumenMotion.ENTER_MS),
-        label = "topBarScrim"
-    )
+    // 强度本身已经是一段 160ms 的动画，颜色直接按它取 alpha，别再套一层 animateColorAsState
+    // （两层缓动叠起来背板会慢半拍，卡片都已经压上来了颜色还没到位）。
+    val progress = headerScrimProgress(scrimState)
+    val tone = scheme.surface.copy(alpha = progress)
     // 分界线跟背板同时出现：没有它，实色栏和下面滚动的卡片只差一个颜色差，
     // 深色主题上几乎看不出来，就是用户说的「顶到上面去了、分界不明显」
-    val hairline by animateColorAsState(
-        targetValue = scheme.outlineVariant.copy(alpha = scrim.progress.floatValue),
-        animationSpec = tween(LumenMotion.ENTER_MS),
-        label = "topBarHairline"
-    )
+    val hairline = scheme.outlineVariant.copy(alpha = progress)
     Column(
         modifier
             .fillMaxWidth()
@@ -651,6 +624,7 @@ private fun LumenTabBar(
 private fun LibraryContent(
     folders: Boolean,
     state: LibraryUiState,
+    gridState: LazyGridState,
     topPadding: Dp,
     bottomPadding: Dp,
     onPlay: (List<VideoItem>, Int) -> Unit,
@@ -698,6 +672,7 @@ private fun LibraryContent(
         folders -> FolderList(
             folders = state.folders,
             onOpen = onOpenFolder,
+            state = gridState,
             topPadding = topPadding,
             bottomPadding = bottomPadding,
             header = { ListHeader(state, queue = emptyList(), showFocus = false, onPlay = onPlay, onGrant = onGrant) }
@@ -707,6 +682,7 @@ private fun LibraryContent(
             videos = videos,
             positions = state.positions,
             onPlay = onPlay,
+            state = gridState,
             topPadding = topPadding,
             bottomPadding = bottomPadding,
             header = { ListHeader(state, queue = videos, showFocus = true, onPlay = onPlay, onGrant = onGrant) }
@@ -784,12 +760,14 @@ fun VideoGrid(
     positions: Map<Long, Long>,
     onPlay: (List<VideoItem>, Int) -> Unit,
     modifier: Modifier = Modifier,
+    state: LazyGridState = rememberLazyGridState(),
     topPadding: Dp = LumenSpacing.gridPadding,
     bottomPadding: Dp = topPadding,
     header: (@Composable () -> Unit)? = null
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = LumenSpacing.posterMinWidth),
+        state = state,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = LumenSpacing.gridPadding,
@@ -1070,12 +1048,14 @@ internal fun MetaChips(parts: List<String>, modifier: Modifier = Modifier) {
 fun FolderList(
     folders: List<VideoFolder>,
     onOpen: (Long) -> Unit,
+    state: LazyGridState = rememberLazyGridState(),
     topPadding: Dp = LumenSpacing.gridPadding,
     bottomPadding: Dp = topPadding,
     header: (@Composable () -> Unit)? = null
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = LumenSpacing.folderMinWidth),
+        state = state,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = LumenSpacing.gridPadding,
