@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -45,10 +46,13 @@ import com.lumen.player.util.Format
 /**
  * 「继续观看」焦点横滑区。
  * 它被塞进影片网格的第一行（跨整行），而不是常驻在列表上方：
- * 续播是回头看的场景，占死首屏不如让它跟着片单一起滚走，
- * 顺带也让下面的卡片有机会滑进状态栏后面。
+ * 续播是回头看的场景，占死首屏不如让它跟着片单一起滚走。
+ * 滚过顶栏下缘时，卡片会被那条实色顶栏干净地切住（见 rememberHeaderScrim / LibraryTopBar）。
  *
- * 没有可续播内容时整个区块直接不渲染，不留一个空标题在那儿。
+ * 区块底部自带一条 1dp 分界：它与下面的影片网格同属一个滚动容器、行间距只有 24dp，
+ * 没有这条线时两块在深色主题上几乎粘成一片。
+ *
+ * 没有可续播内容时整个区块直接不渲染，不留一个空标题、也不留那条孤零零的线。
  */
 @Composable
 fun ContinueWatchingRow(
@@ -59,10 +63,11 @@ fun ContinueWatchingRow(
     modifier: Modifier = Modifier
 ) {
     if (focus.isEmpty()) return
-    // 按窗口实际宽度取六成：装得下一张 16:9 封面，又必然让下一张露头，暗示可以横滑。
-    // 用 containerSize 而不是屏幕尺寸，分屏和折叠屏上才不会被算宽。
+    // 按容器实际宽度取一个比例，再夹进上下限：用 containerSize 而不是屏幕尺寸，
+    // 分屏与折叠屏上才不会被算宽；夹限是防平板展开后一张卡宽到失真。
     val cardWidth = with(LocalDensity.current) {
-        LocalWindowInfo.current.containerSize.width.toDp() * LumenMedia.FOCUS_WIDTH_FRACTION
+        val proportional = LocalWindowInfo.current.containerSize.width.toDp() * LumenMedia.FOCUS_WIDTH_FRACTION
+        proportional.coerceIn(LumenMedia.focusCardMinWidth, LumenMedia.focusCardMaxWidth)
     }
 
     Column(modifier.fillMaxWidth()) {
@@ -103,6 +108,13 @@ fun ContinueWatchingRow(
                 )
             }
         }
+        // 与下面的影片网格之间要有一条**真**的分界。只靠网格 24dp 的行间距，在深色底上
+        // 根本读不出边界，续播区会被看成网格的第一行。
+        Spacer(Modifier.height(LumenSpacing.l))
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
     }
 }
 
@@ -143,14 +155,16 @@ private fun ResumeCard(
                 )
         )
 
-        QualityBadges(video, Modifier.align(Alignment.TopStart).padding(LumenSpacing.m))
+        QualityBadges(video, Modifier.align(Alignment.TopStart).padding(LumenSpacing.s))
 
+        // 卡片收窄到 0.46 之后画面只有约 106dp 高，文字区必须跟着收：
+        // 原来按 m(12dp) 排的三段留白会吃掉一半画面，压字看起来像贴在封面上的另一层 UI。
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
         ) {
-            Column(Modifier.padding(horizontal = LumenSpacing.m)) {
+            Column(Modifier.padding(horizontal = LumenSpacing.s)) {
                 Text(
                     video.displayName,
                     style = MaterialTheme.typography.titleSmall,
@@ -166,14 +180,14 @@ private fun ResumeCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(LumenSpacing.m))
+                Spacer(Modifier.height(LumenSpacing.s))
             }
             ProgressLine(
                 fraction.coerceAtLeast(0.03f),
                 modifier = Modifier.padding(
-                    start = LumenSpacing.m,
-                    end = LumenSpacing.m,
-                    bottom = LumenSpacing.m
+                    start = LumenSpacing.s,
+                    end = LumenSpacing.s,
+                    bottom = LumenSpacing.s
                 )
             )
         }

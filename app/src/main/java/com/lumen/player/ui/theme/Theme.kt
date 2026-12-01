@@ -51,8 +51,17 @@ object LumenMedia {
     val posterRatio = 16f / 9f
     val portraitRatio = 2f / 3f
 
-    /** 焦点区卡片占屏幕宽度的比例，留出边缘让下一张露头，暗示可以横滑。 */
-    const val FOCUS_WIDTH_FRACTION = 0.62f
+    /**
+     * 焦点区卡片占容器宽度的比例。
+     * 0.62 是首发的值，实测太大——一张卡就吃掉大半屏，下面的影片网格被推到首屏之外，
+     * 看起来不像「续播提示」而像另一个页面。收到 0.46：仍能看清封面与压字，
+     * 下一张露出的边也更多，横滑的暗示更强。
+     */
+    const val FOCUS_WIDTH_FRACTION = 0.46f
+
+    /** 卡片宽度的硬夹限：平板 / 折叠屏展开时按比例算会宽到失真，小窗时又不够放文字。 */
+    val focusCardMinWidth = 152.dp
+    val focusCardMaxWidth = 228.dp
 }
 
 private val LumenShapes = Shapes(

@@ -1,5 +1,6 @@
 package com.lumen.player.ui.library
 
+
 import android.app.Application
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,13 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -46,7 +48,6 @@ import com.lumen.player.data.VideoItem
 import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
 import com.lumen.player.util.Format
-
 @Composable
 fun FolderScreen(
     bucketId: Long,
@@ -123,7 +124,7 @@ fun FolderScreen(
     }
 }
 
-/** 文件夹页顶栏：背板随滚动从透明长到实色，滚回顶部就彻底化开。 */
+/** 文件夹页顶栏：与视频库同一套——滚起来是实色栏 + 一条底边细线，停在顶部时完全透明。 */
 @Composable
 private fun FolderTopBar(
     scrim: HeaderScrim,
@@ -134,26 +135,25 @@ private fun FolderTopBar(
 ) {
     val scheme = MaterialTheme.colorScheme
     val tone by animateColorAsState(
-        targetValue = scheme.background.copy(alpha = scrim.progress.floatValue),
+        targetValue = scheme.surface.copy(alpha = scrim.progress.floatValue),
         animationSpec = tween(LumenMotion.ENTER_MS),
         label = "folderBarScrim"
+    )
+    val hairline by animateColorAsState(
+        targetValue = scheme.outlineVariant.copy(alpha = scrim.progress.floatValue),
+        animationSpec = tween(LumenMotion.ENTER_MS),
+        label = "folderBarHairline"
     )
     Column(
         modifier
             .fillMaxWidth()
-            // 背板排在 statusBarsPadding 之前，才能一路铺到状态栏底下
-            .background(
-                Brush.verticalGradient(
-                    0f to tone,
-                    0.86f to tone,
-                    1f to tone.copy(alpha = 0f)
-                )
-            )
+            // 实色而非「下缘淡出」的渐变：半透明下缘会让卡片看着像压在标题上
+            .background(tone)
             .statusBarsPadding()
     ) {
         FolderHeader(folder, videos, onBack)
-        // 尾巴留给渐层收尾，免得背板在标题下面切出一条硬边
         Spacer(Modifier.height(LumenSpacing.m))
+        HorizontalDivider(thickness = 1.dp, color = hairline)
     }
 }
 

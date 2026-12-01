@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -298,9 +299,11 @@ internal class HeaderScrim(
 @Composable
 internal fun rememberHeaderScrim(barHeightPx: Int): HeaderScrim {
     val progress = remember { mutableFloatStateOf(0f) }
-    // 普通数组而非 State：写入它不需要触发重绘，只是给回调算百分比用
+    // 普通数组而非 State：写入它不需要触发重绘，只是给回调算百分比用。
+    // 分母取栏高的 55% 而不是整栏：滚过半栏就该让背板彻底到位，再晚用户已经看到
+    // 卡片压在标题字上了。
     val bounds = remember { IntArray(1) { 1 } }
-    bounds[0] = barHeightPx.coerceAtLeast(1)
+    bounds[0] = (barHeightPx * 0.55f).toInt().coerceAtLeast(1)
     val connection = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -315,7 +318,8 @@ internal fun rememberHeaderScrim(barHeightPx: Int): HeaderScrim {
     return HeaderScrim(progress, remember(connection) { Modifier.nestedScroll(connection) })
 }
 
-/** 浮在列表之上的标题区：背板随滚动从全透明长到实色，滚回顶部就彻底化开。 */
+/** 浮在列表之上的标题区：滚起来之后是一整块**实色**栏 + 一条底边细线，内容从栏下面穿过去时
+ * 会被这条边干净地切住；停在顶部时背板完全透明，画面一路铺到状态栏。 */
 @Composable
 private fun LibraryTopBar(
     scrim: HeaderScrim,
@@ -334,21 +338,23 @@ private fun LibraryTopBar(
     val scheme = MaterialTheme.colorScheme
     // 强度直接跟手，颜色再补一段短 tween，避免快速回滚时背板一闪一闪
     val tone by animateColorAsState(
-        targetValue = scheme.background.copy(alpha = scrim.progress.floatValue),
+        targetValue = scheme.surface.copy(alpha = scrim.progress.floatValue),
         animationSpec = tween(LumenMotion.ENTER_MS),
         label = "topBarScrim"
+    )
+    // 分界线跟背板同时出现：没有它，实色栏和下面滚动的卡片只差一个颜色差，
+    // 深色主题上几乎看不出来，就是用户说的「顶到上面去了、分界不明显」
+    val hairline by animateColorAsState(
+        targetValue = scheme.outlineVariant.copy(alpha = scrim.progress.floatValue),
+        animationSpec = tween(LumenMotion.ENTER_MS),
+        label = "topBarHairline"
     )
     Column(
         modifier
             .fillMaxWidth()
-            // 背板排在 statusBarsPadding 之前，才能一路铺到状态栏底下
-            .background(
-                Brush.verticalGradient(
-                    0f to tone,
-                    0.86f to tone,
-                    1f to tone.copy(alpha = 0f)
-                )
-            )
+            // 背板排在 statusBarsPadding 之前，才能一路铺到状态栏底下。
+            // 这里不再是「下缘淡出」的渐变——半透明下缘正是让卡片看起来穿过来的原因。
+            .background(tone)
             .statusBarsPadding()
     ) {
         LibraryHeader(
@@ -385,8 +391,9 @@ private fun LibraryTopBar(
             compact = compact,
             onSelect = { onViewChange(it == 1) }
         )
-        // 留一段没有内容的尾巴给渐层收尾，否则背板会在分段控件下面切出一条硬边
+        // 底边留一点呼吸空间，让分段控件不贴着那条线
         Spacer(Modifier.height(if (compact) LumenSpacing.s else LumenSpacing.m))
+        HorizontalDivider(thickness = 1.dp, color = hairline)
     }
 }
 
