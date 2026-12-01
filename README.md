@@ -38,10 +38,10 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 
 | 层面 | 默认引擎（Media3 + 系统解码器） | 兼容模式（libVLC） |
 | --- | --- | --- |
-| 容器 | MP4 / M4A / MOV、FMP4、MKV / WebM、MP3、Ogg、WAV、FLAC、ADTS(AAC)、AMR、MPEG-TS、MPEG-PS、VOB、FLV、AVI（1.11.1 的 `DefaultExtractorsFactory` 已含 `AviExtractor`）、HLS、DASH、RTSP、SmoothStreaming、RTMP | 以上全部，外加 RM / RMVB、ASF / WMV / WMA、MXF、3GP 变体、RealAudio、Nut、带破损头或缺索引的文件 |
+| 容器 | MP4 / M4A / MOV / 3GP、FMP4、MKV / WebM、MP3、Ogg、WAV、FLAC、ADTS(AAC)、AMR、MPEG-TS、MPEG-PS、VOB、FLV、AVI（1.11.1 的 `DefaultExtractorsFactory` 已含 `AviExtractor`）、HLS、DASH、RTSP、SmoothStreaming、RTMP | 以上全部，外加 RM / RMVB、ASF / WMV / WMA、RealAudio、Nut，以及头尾残缺 / 索引丢失的破损文件 |
 | 视频编码 | 取决于手机硬件：H.264、HEVC、VP8/VP9、AV1、MPEG-2 / MPEG-4 Part 2 视机型而定 | 自带全套软件解码器，硬件不放行的老编码（DivX / Xvid / RV40 / WMV3 / MPEG-1）也能放 |
 | 音频编码 | AAC、MP3、FLAC、Vorbis、Opus、PCM；DTS / TrueHD / AC-3 看机型 | 以上全部 + DTS / DTS-HD、TrueHD、AC-3 / E-AC3、MP2、ALAC、WavPack |
-| 字幕 | 外挂 SRT / VTT / ASS / SSA（`SsaParser`），内嵌文本轨 SRT / VTT / TTML / TX3G / SSA / DVB / PGS / VobSub | libVLC 自己的渲染，外挂另支持 MicroDVD `.sub`、MPL2、SUBVIEWRIP、PSB 等 |
+| 字幕 | 外挂 SRT / VTT / ASS / SSA（1.11.1 的 `DefaultSubtitleParserFactory` 里就有 `SsaParser`），内嵌文本轨 SRT / VTT / TTML / TX3G / SSA / DVB / PGS / VobSub | libVLC 自己的渲染，外挂另吃 MicroDVD `.sub`、MPL2、SubViewer、SVT 这些 Media3 不认的老格式 |
 
 默认引擎在建厂时开了 `setConstantBitrateSeekingEnabled(true)` + `...AlwaysEnabled(true)`：没有索引或索引不可靠的容器（TS / PS / FLV、部分下载不完整的 MP4）拖动进度条时按恒定码率估算落点，不至于 seek 直接失败。
 
