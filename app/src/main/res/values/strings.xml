@@ -123,6 +123,10 @@
     <string name="compat_failed">兼容模式也没能播放：%1$s</string>
     <string name="compat_error_reason">libVLC 未能解码这个文件</string>
     <string name="compat_engine_unavailable">libVLC 播放引擎未能启动</string>
+    <string name="compat_media_player_failed">libVLC 播放器实例创建失败</string>
+    <string name="compat_engine_hint">引擎没能启动，和这个文件无关；重试或重启 App 一般能恢复</string>
+    <string name="compat_copy_diag">复制诊断</string>
+    <string name="compat_diag_copied">诊断信息已复制到剪贴板</string>
     <string name="compat_failed_hint">文件可能已损坏，或使用了两种引擎都不支持的封装方式</string>
     <string name="compat_entry">用兼容模式播放</string>
     <string name="compat_skip_back">快退</string>

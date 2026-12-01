@@ -120,6 +120,10 @@
     <string name="compat_failed">Compatibility mode failed too: %1$s</string>
     <string name="compat_error_reason">libVLC could not decode this file</string>
     <string name="compat_engine_unavailable">The libVLC playback engine could not start</string>
+    <string name="compat_media_player_failed">The libVLC media player could not be created</string>
+    <string name="compat_engine_hint">The engine did not start; this is not about the file. Retry or restart the app.</string>
+    <string name="compat_copy_diag">Copy diagnostics</string>
+    <string name="compat_diag_copied">Diagnostics copied to the clipboard</string>
     <string name="compat_failed_hint">The file may be corrupt, or use a container neither engine supports</string>
     <string name="compat_entry">Try compatibility mode</string>
     <string name="compat_skip_back">Rewind</string>

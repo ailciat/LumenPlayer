@@ -37,6 +37,12 @@ object VlcEngine {
     private var playersAlive = 0
     private val events = ArrayDeque<String>()
 
+    /** native 库加载结果（`loadLibraries()` 是幂等的静态方法，探一次不花钱）。 */
+    private var nativeLoad = "untested"
+
+    /** 构造器内部用的是 `context.getDir("vlc", 0)`，那个目录拿不到时 libvlc_new 直接失败。 */
+    private var configDir = "untested"
+
     /**
      * 取全局实例；首次调用才会创建，失败时下次仍可重试。
      *
@@ -45,13 +51,28 @@ object VlcEngine {
      */
     fun get(context: Context): LibVLC? = synchronized(lock) {
         instance?.takeIf { !it.isReleased }?.let { return it }
-        val result = runCatching { LibVLC(context.applicationContext, options()) }
+        val app = context.applicationContext
+        probe(app)
+        val result = runCatching { LibVLC(app, options()) }
         val created = result.getOrNull()
         if (created == null) {
             note("libvlc_new failed: ${result.exceptionOrNull()?.javaClass?.simpleName}")
             Log.e(Tag, "libvlc_new failed\n${dumpLocked()}", result.exceptionOrNull())
-            instance = null
-            return null
+            // 再试一次「只给 VLC 自己的默认参数」：我们那五项（sub-autodetect / caching 等）
+            // 全去掉，VLC 内部补的 --aout=… 与 --android-display-chroma 照旧。
+            // 成功就说明问题出在我们的参数上，失败就基本只剩资源 / 目录这一类环境原因。
+            val bare = runCatching { LibVLC(app) }
+            val fallback = bare.getOrNull()
+            if (fallback == null) {
+                note("libvlc_new failed with default options too")
+                Log.e(Tag, "libvlc_new failed with default options\n${dumpLocked()}", bare.exceptionOrNull())
+                instance = null
+                return null
+            }
+            note("created WITHOUT our own options")
+            Log.w(Tag, "libvlc_new only accepted VLC defaults\n${dumpLocked()}")
+            instance = fallback
+            return fallback
         }
         instance = created
         note("LibVLC created")
@@ -88,6 +109,17 @@ object VlcEngine {
         events.addLast("t=%06.1fs %s".format(SystemClock.elapsedRealtime() / 1000.0, detail))
     }
 
+    /** 调用方必须已持有 [lock]；只探两条不花钱的环境线索，用来把「native 没加载」与「libvlc_new 拒绝」分开。 */
+    private fun probe(app: Context) {
+        nativeLoad = runCatching { LibVLC.loadLibraries() }
+            .fold({ "ok" }, { "fail:${it.javaClass.simpleName}" })
+        // 构造器里 nativeNew 收的第二参数就是这个目录；建不出来 VLC 一定起不来
+        configDir = runCatching {
+            val dir = app.getDir("vlc", 0)
+            if (dir.isDirectory || dir.mkdirs()) dir.absolutePath else "not-a-dir"
+        }.fold({ it }, { "fail:${it.javaClass.simpleName}" })
+    }
+
     /** 调用方必须已持有 [lock]。 */
     private fun dumpLocked(): String = buildString {
         val engine = instance
@@ -107,6 +139,8 @@ object VlcEngine {
         append(" thread=").append(countEntries("/proc/self/task"))
         append(" nativeHeap=").append(Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)).append("MiB")
         append('\n')
+        append("  load=").append(nativeLoad).append('\n')
+        append("  cfg=").append(configDir)
         events.forEach { append("  ").append(it).append('\n') }
     }.trimEnd()
 

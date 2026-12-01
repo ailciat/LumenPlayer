@@ -45,6 +45,9 @@ class CompatPlayer(private val context: Context) {
     /** 已经是给人看的句子（不是错误码），null 表示没有错误。 */
     var errorMessage by mutableStateOf<String?>(null)
         private set
+    /** true 表示错在引擎本身（LibVLC 或 MediaPlayer 没建起来），跟要放的文件无关。 */
+    var engineLevelError by mutableStateOf(false)
+        private set
     var speed by mutableFloatStateOf(1f)
         private set
     /** 字幕延迟，毫秒。libVLC 运行时就能改，不像 Media3 那样要重写字幕档。 */
@@ -89,9 +92,10 @@ class CompatPlayer(private val context: Context) {
         if (released) return false
         if (player != null) return true
         errorMessage = null
+        engineLevelError = true
         val engine = VlcEngine.get(context)
         if (engine == null) {
-            // 失败现场（含堆栈）已经由 VlcEngine 打过了，这里只补一句是谁在用
+            // 失败现场（含堆栈与快照）已经由 VlcEngine 打过了，这里只补一句是谁在用
             VlcEngine.note("init: engine unavailable")
             errorMessage = context.getString(R.string.compat_engine_unavailable)
             return false
@@ -100,11 +104,12 @@ class CompatPlayer(private val context: Context) {
             .onFailure { Log.e(Tag, "MediaPlayer creation failed\n${VlcEngine.dump()}", it) }
             .getOrNull()
         if (created == null) {
-            errorMessage = context.getString(R.string.compat_engine_unavailable)
+            errorMessage = context.getString(R.string.compat_media_player_failed)
             return false
         }
         created.setEventListener { event -> handle(event) }
         player = created
+        engineLevelError = false
         VlcEngine.onPlayerCreated()
         // 页面可能已经先挂上了画面容器，这里补一次 attach
         layout?.let { target -> runCatching { created.attachViews(target, null, false, false) } }
@@ -143,6 +148,7 @@ class CompatPlayer(private val context: Context) {
             return
         }
         errorMessage = null
+        engineLevelError = false
         positionMs = 0L
         durationMs = 0L
         buffering = true
@@ -153,7 +159,9 @@ class CompatPlayer(private val context: Context) {
         if (engine == null || session == null) {
             runCatching { descriptor?.close() }
             buffering = false
-            fail()
+            engineLevelError = true
+            errorMessage = context.getString(R.string.compat_engine_unavailable)
+            VlcEngine.note("open aborted: engine unavailable")
             return
         }
 
@@ -332,6 +340,7 @@ class CompatPlayer(private val context: Context) {
 
     /** 只给一句原因，弹窗外层会把它填进「兼容模式也没能播放：%s」。 */
     private fun fail() {
+        engineLevelError = false
         VlcEngine.note("playback error")
         errorMessage = context.getString(R.string.compat_error_reason)
     }

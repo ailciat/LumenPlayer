@@ -23,7 +23,8 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 - 播放失败按 cause 链分成六种可读文案（文件已不存在 / 无读取权限 / 连不上 / 读取超时 / 解码器不支持该轨 / 容器或编码不支持），认不出来时原样回显错误码。
 - 兼容模式（libVLC 3.7.8，自带全套软件解码器）：系统解码器报「解码 / 封装」类错误时自动换引擎重播，也可在设置里设为默认。RM / RMVB、WMV / ASF、DivX·Xvid 的老 AVI、VOB、DTS·TrueHD 音轨、头尾残缺的容器基本都靠它兜住。边界见「兼容模式的边界」。
 - 兼容模式整套 App 只用一份进程级 LibVLC（首次进兼容模式时创建，之后每次只建 / 放自己的 MediaPlayer）：反复 new LibVLC 会在几次进出之后让 libvlc_new 返回 NULL、直接把进程带走，这是 v1.4.2 治的闪退根因。
-- 兼容模式自带飞行记录：libvlc-all 3.7.8 没有 `LibVLC.setLogListener`，native 侧的 `android_logger` 又要找 AAR 里并不存在的 `org.videolan.Logger`，VLC 自己的日志到不了 logcat。所以由 App 记：引擎与 MediaPlayer 的每步生命周期进一个 64 条环形流水，建实例成功 / 失败、同时活着超过 2 个播放器这三种时刻会连同状态快照（实例状态、MediaPlayer 数、VLC 版本、abi、fd 数、线程数、native heap）一起打出来，过滤 `adb logcat -s VlcEngine` 就是完整现场。
+- 兼容模式自带飞行记录：libvlc-all 3.7.8 没有 `LibVLC.setLogListener`，native 侧的 `android_logger` 又要找 AAR 里并不存在的 `org.videolan.Logger`，VLC 自己的日志到不了 logcat。所以由 App 记：引擎与 MediaPlayer 的每步生命周期进一个 64 条环形流水，建实例成功 / 失败、同时活着超过 2 个播放器这三种时刻会连同状态快照（实例状态、MediaPlayer 数、VLC 版本、abi、fd 数、线程数、native heap、`loadLibraries()` 探测结果、VLC 配置目录）一起打出来，过滤 `adb logcat -s VlcEngine` 就是完整现场。
+- 引擎起不来时不用 adb：错误弹窗会给「复制诊断」按钮，把上面那份快照加流水复制进剪贴板；同时 `libvlc_new` 失败会自动用「不给任何自有参数」重试一次，用来分清是参数被拒还是资源 / 目录问题。
 
 **字幕**
 - 本机播放的同名嗅探：同目录以及 `Subs` / `Subtitles` / `sub` 子目录下的 `.srt` `.vtt` `.ass` `.ssa`，优先级为完全同名 > 子目录同名 > 前缀匹配 > 其他。ASS / SSA 由 Media3 自带的 `SsaParser` 解析（`MimeTypes.TEXT_SSA`，1.11.1 的 media3-extractor 里就在），台词、时间轴、位置与基础样式都能正常渲染；`\N` 之外的复杂特效（卡拉 OK 逐字、多层描边、字体替换）不保证与 VSFilter 一致，这类片子换兼容模式交给 libVLC。
@@ -62,11 +63,11 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 
 ## 包体
 
-libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,816,134 B ≈ 45.6MiB**（v1.4.3），代价是首次安装时系统要解压这些库。
+libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,819,270 B ≈ 45.6MiB**（v1.4.4），代价是首次安装时系统要解压这些库。
 
 | | 大小 |
 | --- | --- |
-| release APK（arm64-v8a + armeabi-v7a） | 47,816,134 B ≈ 45.6 MiB |
+| release APK（arm64-v8a + armeabi-v7a） | 47,819,270 B ≈ 45.6 MiB |
 | 其中 libvlc.so（压缩后，两个 ABI 合计） | 41.96 MB（21,739,278 + 20,216,619） |
 
 如果只要默认引擎、不需要兼容模式，把 `app/build.gradle.kts` 里的 `org.videolan.android:libvlc-all` 与 `ndk { abiFilters ... }` 删掉即可回到 3MB 级别、且不限制 ABI——`CompatPlayer` / `CompatScreen` 会因此编译不过，一并删掉这两个文件。

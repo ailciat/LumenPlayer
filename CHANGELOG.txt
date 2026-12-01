@@ -1,3 +1,66 @@
+Lumen 播放器 v1.4.4（versionCode 13）
+包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
+release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.3。
+
+安装
+----
+下载本 zip → 解压 → 安装里面的 LumenPlayer-v1.4.4-release.apk。
+装完打开 设置 → 版本号应当显示 1.4.4。
+
+v1.4.4 相对 v1.4.3 的改动
+------------------------
+1.4.3 的实测结果先摆清楚：不闪退了（异常被接住、变成可见错误），但兼容模式仍然报
+「libVLC 播放引擎未能启动」。这句只可能在两种情况下出现——全局 LibVLC 没建起来，
+或者紧接着的 MediaPlayer 没建起来——两种都跟你要放的那个文件无关。也就是说
+「反复 new LibVLC 造成创建风暴」不是根因的全部：这台机器上第一次创建就没成功。
+这一版的任务就是把根因逼出来，并且不需要 adb。
+
+一、证据搬到屏幕上
+· 引擎级失败时，错误弹窗多一个「复制诊断」按钮：点一下把 VlcEngine.dump() 全文
+  （状态快照 + 最近 64 条生命周期流水）复制进剪贴板，直接粘出来就是完整现场。
+· 普通解码失败（引擎是好的）不出现这个按钮，界面跟原来一样。
+
+二、文案分家，不再误导
+· 「LibVLC 实例没建起来」与「MediaPlayer 没建起来」现在是两句话
+  （新增 compat_media_player_failed）。
+· 引擎级失败不再显示「文件可能已损坏，或使用了两种引擎都不支持的封装方式」——
+  那句只在引擎正常、解码失败时才成立；现在换成「引擎没能启动，和这个文件无关」。
+· open() 里如果发现引擎或播放器丢了，也走引擎级文案，并记一笔 open aborted。
+
+三、内置一次二分实验（最关键的一条）
+· libvlc_new 失败后，立刻用「不给任何自有参数」再试一次：我们那五项
+  （--quiet / --sub-autodetect-file=0 / --no-video-title-show / --network-caching /
+  --file-caching）全部去掉，VLC 构造器自己补的 --aout=… 与 --android-display-chroma 照旧。
+· 若这次成功：记 Log.w「libvlc_new only accepted VLC defaults」，兼容模式当场能用，
+  根因就锁死在我们那几个参数上。
+· 若仍失败：两条堆栈都进日志（各带一份快照），根因基本只剩资源 / 配置目录这一类环境问题。
+
+四、快照再加两条环境线索
+· load=：主动调一次 LibVLC.loadLibraries()（静态、幂等、synchronized）的结果，
+  用来分清「native 库根本没加载」和「加载了但 libvlc_new 返回 NULL」。
+· cfg=：反编译 LibVLC 构造器看到它把 context.getDir("vlc", 0) 的绝对路径喂给
+  nativeNew，那个目录拿不到 VLC 一定起不来，所以这里直接记它的路径或失败原因。
+
+五、界面小修
+· 弹窗按钮行改成 FlowRow：中文三个按钮还放得下，英文（Retry / Copy diagnostics / Back）
+  会超出 300dp 的卡片宽度，让它自己折第二行。
+
+验证到哪一步
+------------
+· 已验证：compileDebugKotlin 与 assembleRelease 通过；lintRelease 仍是 0 error / 22 warning
+  （同一批，无新增）；test/run.sh 39 项全过；中英文案各 196 条 + 1 条复数，两边键集一致；
+  release dex 里核对到新锚点（libvlc_new failed with default options /
+  created WITHOUT our own options / libvlc_new only accepted VLC defaults /
+  open aborted: engine unavailable / load= / cfg=），resources.arsc 里四条新中文文案各 1 处，
+  打包后的 AndroidManifest 里 versionName=1.4.4；ABI 仍只有 arm64-v8a / armeabi-v7a。
+· 包体 47,819,270 B（v1.4.3 为 47,816,134 B，多 3,136 B）。
+· 未验证：这台机器上没有手机，也没有能让 libvlc_new 失败的环境，所以「复制诊断」按钮、
+  FlowRow 折行、剪贴板内容的可读性都只过了编译与静态检查，没在屏幕上看过；
+  空参数重试这条路在你机器上到底通不通，也只有你那边能知道。
+· 请你做两件事：① 装完复现一次，弹窗里点「复制诊断」，把剪贴板内容直接粘出来；
+  ② 告诉我是「杀掉 App 后第一次进兼容模式」就这样，还是进出几次之后才变成这样。
+  这两条能直接把根因分成三类：参数被拒 / 配置目录或 native 加载问题 / 资源耗尽。
+
 Lumen 播放器 v1.4.3（versionCode 12）
 包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
 release 包已用 debug 密钥签名，可直接覆盖安装 v1.4.2。

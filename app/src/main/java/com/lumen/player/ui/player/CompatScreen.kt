@@ -65,10 +65,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +92,7 @@ import com.lumen.player.data.VideoItem
 import com.lumen.player.player.CompatPlayer
 import com.lumen.player.player.PlayQueue
 import com.lumen.player.player.Playback
+import com.lumen.player.player.VlcEngine
 import com.lumen.player.util.Format
 import com.lumen.player.ui.theme.LumenMotion
 import com.lumen.player.ui.theme.LumenSpacing
@@ -328,9 +331,15 @@ fun CompatScreen(activity: MainActivity, startIndex: Int = -1, onBack: () -> Uni
         }
 
         engine.errorMessage?.let { message ->
+            val clipboard = LocalClipboardManager.current
             CompatError(
                 message = message,
+                engineLevel = engine.engineLevelError,
                 onRetry = { retryToken++ },
+                onCopyDiag = {
+                    clipboard.setText(AnnotatedString(VlcEngine.dump()))
+                    Toast.makeText(context, R.string.compat_diag_copied, Toast.LENGTH_SHORT).show()
+                },
                 onBack = {
                     persist(engine, saveScope, context, current, settings)
                     onBack()
@@ -763,10 +772,13 @@ private fun CompatTrackRow(title: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompatError(
     message: String,
+    engineLevel: Boolean,
     onRetry: () -> Unit,
+    onCopyDiag: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -786,18 +798,30 @@ private fun CompatError(
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center
                 )
+                // 引擎没起来时不能说「文件可能已损坏」——那句会把人往错的方向查
                 Text(
-                    stringResource(R.string.compat_failed_hint),
+                    stringResource(if (engineLevel) R.string.compat_engine_hint else R.string.compat_failed_hint),
                     color = Color.White.copy(alpha = 0.6f),
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = LumenSpacing.s)
                 )
-                Row(
+                // 三个按钮在英文下会超 300dp，用 FlowRow 让它自己折第二行
+                FlowRow(
                     Modifier.padding(top = LumenSpacing.xl),
-                    horizontalArrangement = Arrangement.spacedBy(LumenSpacing.s)
+                    horizontalArrangement = Arrangement.spacedBy(LumenSpacing.s),
+                    verticalArrangement = Arrangement.spacedBy(LumenSpacing.s)
                 ) {
                     CompatDialogButton(stringResource(R.string.retry), filled = true, onClick = onRetry)
+                    // 只有引擎级故障才给这个口：那类问题在这台机器上复现不了，
+                    // 现场只能从 VlcEngine 的飞行记录里抄出来，剪贴板是最省事的出口
+                    if (engineLevel) {
+                        CompatDialogButton(
+                            stringResource(R.string.compat_copy_diag),
+                            filled = false,
+                            onClick = onCopyDiag
+                        )
+                    }
                     CompatDialogButton(stringResource(R.string.back), filled = false, onClick = onBack)
                 }
             }
