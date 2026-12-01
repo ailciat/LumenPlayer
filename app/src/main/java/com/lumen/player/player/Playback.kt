@@ -49,7 +49,14 @@ object PlayQueue {
 object Playback {
 
     private val filesCollection: Uri = MediaStore.Files.getContentUri("external")
-    private val subtitleExtensions = setOf("srt", "vtt")
+
+    /**
+     * 外挂字幕的扩展名。四个都是纯文本格式，Media3 侧都有对应解析器：
+     * SRT / WebVTT 自不必说，ASS·SSA 走 `androidx.media3.extractor.text.ssa.SsaParser`
+     * （`MimeTypes.TEXT_SSA` = `text/x-ssa`，1.11.1 的 media3-extractor 里就在）。
+     * 不含 `.sub`（MicroDVD）与 `.idx/.sub`（VobSub 图片轨），Media3 认不了。
+     */
+    private val subtitleExtensions = setOf("srt", "vtt", "ass", "ssa")
 
     fun buildMediaItem(video: VideoItem, subtitles: List<MediaItem.SubtitleConfiguration>): MediaItem {
         val builder = MediaItem.Builder()
@@ -73,7 +80,7 @@ object Playback {
 
     /** 常见的外挂字幕目录名；MediaStore 的 LIKE 对 ASCII 不区分大小写，File 扫描再自己比一次。 */
     private val subtitleDirNames = setOf("subs", "subtitles", "sub")
-    private val textMimes = setOf(MimeTypes.APPLICATION_SUBRIP, MimeTypes.TEXT_VTT)
+    private val textMimes = setOf(MimeTypes.APPLICATION_SUBRIP, MimeTypes.TEXT_VTT, MimeTypes.TEXT_SSA)
 
     /** 一條候选字幕；[inSubDir] 决定它落在优先级的哪一档。 */
     private class Hit(val name: String, val uri: Uri, val inSubDir: Boolean)
@@ -114,7 +121,7 @@ object Playback {
      *
      * 两条来源都走：API 29+ 用 MediaStore（分区存储下别人的目录不一定能遍历），
      * 子目录靠视频自身的 RELATIVE_PATH 拼 `Sub%` 去查；同时仍尝试 File 扫描，
-     * 因为很多 ROM 根本不把 srt/vtt 索引进媒体库。两边结果按 Uri 去重后一起排序，
+     * 因为很多 ROM 根本不把字幕文件索引进媒体库。两边结果按 Uri 去重后一起排序，
      * 任何一步失败都只是少一条候选，不影响起播。
      */
     fun findSubtitles(context: Context, video: VideoItem): List<MediaItem.SubtitleConfiguration> {
@@ -141,18 +148,20 @@ object Playback {
             .distinctBy { it.name.lowercase() + '|' + it.inSubDir }
             .sortedBy { rank(it, stem) }
             .mapIndexed { index, hit ->
-                val mime = if (hit.name.endsWith(".vtt", ignoreCase = true)) {
-                    MimeTypes.TEXT_VTT
-                } else {
-                    MimeTypes.APPLICATION_SUBRIP
-                }
                 MediaItem.SubtitleConfiguration.Builder(hit.uri)
-                    .setMimeType(mime)
+                    .setMimeType(subtitleMime(hit.name))
                     .setLabel(hit.name.substringBeforeLast('.'))
                     // 只把最匹配的一条设为默认，避免多语言字幕时行为不确定
                     .setSelectionFlags(if (index == 0) C.SELECTION_FLAG_DEFAULT else 0)
                     .build()
             }
+    }
+
+    /** 按扩展名定 MIME：VTT / ASS·SSA 各有专属解析器，剩下都当 SubRip。 */
+    fun subtitleMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "vtt" -> MimeTypes.TEXT_VTT
+        "ass", "ssa" -> MimeTypes.TEXT_SSA
+        else -> MimeTypes.APPLICATION_SUBRIP
     }
 
     /**

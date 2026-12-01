@@ -22,6 +22,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
@@ -107,6 +109,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun PlayerScreen(
     activity: MainActivity,
     inPictureInPicture: Boolean,
+    onCompat: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -122,10 +125,30 @@ fun PlayerScreen(
     val queue = remember { PlayQueue.snapshot() }
 
     var resumeTip by remember { mutableStateOf(false) }
+    // 已经交给兼容模式了：这一页销毁时不能再 clearMediaItems / 清队列，那是 libVLC 的活儿
+    var handedToCompat by remember { mutableStateOf(false) }
+
+    /** 把当前这一集交给 libVLC：先落进度、放开解码器，再换页。 */
+    fun switchToCompat() {
+        if (handedToCompat || queue.isEmpty) return
+        handedToCompat = true
+        val index = player.currentMediaItemIndex.coerceIn(0, queue.videos.lastIndex)
+        controller.dispose()
+        player.pause()
+        player.clearMediaItems()
+        onCompat(index)
+    }
+
 
     // 投屏：DLNA 引擎是全局单例，播放页活着期间由这个状态机持有并负责收尾停机
     val cast = remember { CastManager(context) }
     var castWasPlaying by remember { mutableStateOf(false) }
+
+    // 解码 / 封装类错误 + 用户开了自动兜底：直接换 libVLC 重播，不用他再点一次。
+    // 投屏中的错误来自电视那一侧，换本机引擎治不了，这里不掺和。
+    LaunchedEffect(controller.needsCompat, settings.compatAuto) {
+        if (controller.needsCompat && settings.compatAuto && !cast.active) switchToCompat()
+    }
 
     // 连上之后才暂停本机，投屏失败时手机还能继续放
     LaunchedEffect(cast.phase) {
@@ -282,7 +305,7 @@ fun PlayerScreen(
     DisposableEffect(controller) {
         onDispose {
             controller.dispose()
-            if (PlayQueue.generation != queue.generation) return@onDispose
+            if (PlayQueue.generation != queue.generation || handedToCompat) return@onDispose
             // 以系统的实时小窗标志为准，缓存值在小窗被关闭时可能是过期的 true
             if (!activity.isInPictureInPictureMode && !activity.inPictureInPicture.value) {
                 player.pause()
@@ -395,6 +418,12 @@ fun PlayerScreen(
             ErrorCard(
                 message = stringResource(R.string.play_failed, message),
                 onRetry = { controller.retry() },
+                // 投屏中不提示换引擎：错误发生在电视那一侧，本机换 libVLC 也治不了
+                onCompat = if (controller.needsCompat && !cast.active) {
+                    { switchToCompat() }
+                } else {
+                    null
+                },
                 modifier = Modifier.matchParentSize()
             )
         }
@@ -646,9 +675,30 @@ private fun UnlockButton(controller: PlayerUiController, modifier: Modifier = Mo
 }
 
 @Composable
+private fun ErrorButton(label: String, filled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (filled) PlayerPalette.accent else PlayerPalette.buttonBackground)
+            .clickable(onClick = onClick)
+            .padding(horizontal = LumenSpacing.l),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (filled) Color(0xFF0A1B35) else Color.White,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun ErrorCard(
     message: String,
     onRetry: () -> Unit,
+    onCompat: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -674,21 +724,21 @@ private fun ErrorCard(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = LumenSpacing.s)
                 )
-                Box(
-                    Modifier
-                        .padding(top = LumenSpacing.xl)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(PlayerPalette.accent)
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = LumenSpacing.xl),
-                    contentAlignment = Alignment.Center
+                Row(
+                    Modifier.padding(top = LumenSpacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(LumenSpacing.s)
                 ) {
-                    Text(
-                        stringResource(R.string.retry),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFF0A1B35)
-                    )
+                    // 认得出是解码问题时，主按钮给兼容模式，重试退成次级
+                    if (onCompat != null) {
+                        ErrorButton(
+                            stringResource(R.string.compat_entry),
+                            filled = true,
+                            onClick = onCompat
+                        )
+                        ErrorButton(stringResource(R.string.retry), filled = false, onClick = onRetry)
+                    } else {
+                        ErrorButton(stringResource(R.string.retry), filled = true, onClick = onRetry)
+                    }
                 }
             }
         }

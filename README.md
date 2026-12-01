@@ -1,6 +1,6 @@
 # 流明播放器 / Lumen Player
 
-Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media3 ExoPlayer，包名 `com.lumen.player`，`minSdk 26`（Android 8.0+）/ `targetSdk 36`，中文与英文界面。
+Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media3 ExoPlayer，另配一套 libVLC 兼容模式兜底，包名 `com.lumen.player`，`minSdk 26`（Android 8.0+）/ `targetSdk 36`，中文与英文界面。
 
 设计取向很窄：把「本机播放」和「把这个视频推给客厅的设备播放」这两件事做干净，不做媒体服务器、不做云盘、不做下载。
 
@@ -16,18 +16,52 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 - Media3 ExoPlayer：倍速、内嵌字幕与多音轨切换、画面比例五档（适应 / 放大 / 填满 / 16:9 / 4:3）、双指捏合自由缩放加单指平移。
 - 小窗（PiP）带 `sourceRectHint`，从画面矩形起飞；自动连播、保持屏幕常亮、播放锁定。
 - 播放失败按 cause 链分成六种可读文案（文件已不存在 / 无读取权限 / 连不上 / 读取超时 / 解码器不支持该轨 / 容器或编码不支持），认不出来时原样回显错误码。
+- 兼容模式（libVLC 3.7.8，自带全套软件解码器）：系统解码器报「解码 / 封装」类错误时自动换引擎重播，也可在设置里设为默认。RM / RMVB、WMV / ASF、DivX·Xvid 的老 AVI、VOB、DTS·TrueHD 音轨、头尾残缺的容器基本都靠它兜住。边界见「兼容模式的边界」。
 
 **字幕**
-- 本机播放的同名嗅探：同目录以及 `Subs` / `Subtitles` / `sub` 子目录下的 `.srt` `.vtt`，优先级为完全同名 > 子目录同名 > 前缀匹配 > 其他。ASS / SSA 不在本机嗅探范围内（Media3 没有 ASS 渲染器），但投屏时会一并作为 `text/plain` 暴露给电视端，由接收端自己渲染。
-- 样式面板：字号（15 / 18 / 22sp）、底部边距、深色底衬、时间轴校准（±0.5 秒步进与归零）。时间轴校准通过重排字幕时间戳生成副本再替换媒体项实现（Media3 在 Player 层没有字幕偏移 API），只对外挂字幕生效，选到内嵌轨时会明说。
+- 本机播放的同名嗅探：同目录以及 `Subs` / `Subtitles` / `sub` 子目录下的 `.srt` `.vtt` `.ass` `.ssa`，优先级为完全同名 > 子目录同名 > 前缀匹配 > 其他。ASS / SSA 由 Media3 自带的 `SsaParser` 解析（`MimeTypes.TEXT_SSA`，1.11.1 的 media3-extractor 里就在），台词、时间轴、位置与基础样式都能正常渲染；`\N` 之外的复杂特效（卡拉 OK 逐字、多层描边、字体替换）不保证与 VSFilter 一致，这类片子换兼容模式交给 libVLC。
+- 投屏时字幕一并作为 `text/plain` 暴露给电视端，由接收端自己渲染。
+- 样式面板：字号（15 / 18 / 22sp）、底部边距、深色底衬、时间轴校准（±0.5 秒步进与归零）。时间轴校准通过重排字幕时间戳生成副本再替换媒体项实现（Media3 在 Player 层没有字幕偏移 API），只对外挂字幕生效，选到内嵌轨时会明说。ASS / SSA 只重排 `Dialogue:` 行的前两个时间戳，样式标签与 `\N` 一律照抄；字幕档不是 UTF-8 时（GBK / GB18030 / Big5 最常见）先试出编码再解码，不会把乱码写回文件。
 
 **投屏（DLNA / UPnP）**
 - SSDP 发现局域网渲染端，电视类优先；本地文件由手机内置 HTTP 服务推流，网络地址直接把 URL 交给设备播放。
 - 推流服务自己实现，Range / 206 / 416 语义按 RFC 7233 来，并在 JVM 上用真实套接字断言过（见下方「自测」）。
 - DIDL-Lite 元数据由本机拼装，`res@protocolInfo` 与流服务真实 `Content-Type` 一致，并带 `size` 与 `duration`（很多电视靠 duration 决定进度条能否拖）。字幕作为可选增强一并暴露，设备因此拒绝时自动退回纯视频重投。
 - 投上后手机自动切到大屏遥控视图：大进度条、播放/暂停、±跳转、停止、电视音量、状态指示灯、一键重连、一键切回本机、常用设备置顶。
+- 兼容模式（libVLC）下字幕走它自己的渲染与 `spu-delay`，延迟同样 ±0.5 秒步进，但不受字号 / 底衬那套样式控制。
 - 投屏期间挂 `mediaPlayback` 前台服务并持 PARTIAL_WAKE_LOCK，通知栏可直接暂停 / 停止；断开、退出播放页或远端失联即停服务。
 - 本机地址优先取 ConnectivityManager 上 Wi-Fi / 以太网（非 VPN）的私有 IPv4，排除回环、链路本地与蜂窝；服务绑全接口，换网不需要重启监听。
+
+## 支持格式
+
+分两层。**默认引擎**是 Media3 ExoPlayer + 系统 MediaCodec：容器我们自己拆，视频 / 音频编码交给手机硬件解码，省电、支持 4K/HDR，小窗与投屏都建立在这一层上。**兼容模式**是内置的 libVLC，编码全靠自己软解，几乎什么都认，但费电、大分辨率可能掉帧，且没有小窗与投屏。
+
+| 层面 | 默认引擎（Media3 + 系统解码器） | 兼容模式（libVLC） |
+| --- | --- | --- |
+| 容器 | MP4 / M4A / MOV、FMP4、MKV / WebM、MP3、Ogg、WAV、FLAC、ADTS(AAC)、AMR、MPEG-TS、MPEG-PS、VOB、FLV、AVI（1.11.1 的 `DefaultExtractorsFactory` 已含 `AviExtractor`）、HLS、DASH、RTSP、SmoothStreaming、RTMP | 以上全部，外加 RM / RMVB、ASF / WMV / WMA、MXF、3GP 变体、RealAudio、Nut、带破损头或缺索引的文件 |
+| 视频编码 | 取决于手机硬件：H.264、HEVC、VP8/VP9、AV1、MPEG-2 / MPEG-4 Part 2 视机型而定 | 自带全套软件解码器，硬件不放行的老编码（DivX / Xvid / RV40 / WMV3 / MPEG-1）也能放 |
+| 音频编码 | AAC、MP3、FLAC、Vorbis、Opus、PCM；DTS / TrueHD / AC-3 看机型 | 以上全部 + DTS / DTS-HD、TrueHD、AC-3 / E-AC3、MP2、ALAC、WavPack |
+| 字幕 | 外挂 SRT / VTT / ASS / SSA（`SsaParser`），内嵌文本轨 SRT / VTT / TTML / TX3G / SSA / DVB / PGS / VobSub | libVLC 自己的渲染，外挂另支持 MicroDVD `.sub`、MPL2、SUBVIEWRIP、PSB 等 |
+
+默认引擎在建厂时开了 `setConstantBitrateSeekingEnabled(true)` + `...AlwaysEnabled(true)`：没有索引或索引不可靠的容器（TS / PS / FLV、部分下载不完整的 MP4）拖动进度条时按恒定码率估算落点，不至于 seek 直接失败。
+
+## 兼容模式的边界
+
+- 没有小窗（PiP）、没有投屏、没有字幕样式面板与捏合缩放。这些能力绑在 Media3 的 `Player` / `PlayerView` 语义上，libVLC 那一侧要重做一遍，性价比很低，所以只做「播得开」这一件事。
+- 只打 `arm64-v8a` 与 `armeabi-v7a` 两个 ABI。x86 / x86_64（模拟器、部分 Chromebook）装不上整个 App——这是为了让包体压在 50MB 以内的取舍。
+- 进后台不会自动接着放：`MainActivity.onStop` 那次 `pause()` 管的是 ExoPlayer，兼容页自己挂了 `ON_STOP` 观察来停 libVLC。
+- `content://` 来源先还原成 MediaStore 的 `_data` 路径，还原不出来就用 `ParcelFileDescriptor` 喂 fd（libVLC 只认自己的 MRL，不认 Android Uri）。字幕拿不到真实路径时抄进 `cacheDir/subs`，上限 8MB。
+
+## 包体
+
+libVLC 的 `.so` 一个包体就占了绝大部分：`arm64-v8a` 的 `libvlc.so` 45.9MB、`armeabi-v7a` 39.8MB。关键是 `packaging.jniLibs.useLegacyPackaging = true`——AGP 默认会把 `.so` **不压缩**地存进 APK 以便安装后直接 mmap 读取，那样整包约 94MB；改回压缩存储后 `unzip -v` 显示 `Defl:N`，实测整包 **47,757,406 B ≈ 45.5MiB**，代价是首次安装时系统要解压这些库。
+
+| | 大小 |
+| --- | --- |
+| release APK（arm64-v8a + armeabi-v7a） | 47,757,406 B ≈ 45.5 MiB |
+| 其中 libvlc.so（压缩后，两个 ABI 合计） | 41.96 MB（21,739,278 + 20,216,619） |
+
+如果只要默认引擎、不需要兼容模式，把 `app/build.gradle.kts` 里的 `org.videolan.android:libvlc-all` 与 `ndk { abiFilters ... }` 删掉即可回到 3MB 级别、且不限制 ABI——`CompatPlayer` / `CompatScreen` 会因此编译不过，一并删掉这两个文件。
 
 ## 播放页手势
 
@@ -52,7 +86,8 @@ Android 本地视频播放器，带 DLNA / UPnP 投屏。Jetpack Compose + Media
 | JDK | 构建实测 JDK 21；字节码与 `jvmTarget` 为 Java 17 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | Compose BOM | 2025.10.01 |
-| Media3 | 1.11.1（common、exoplayer、hls、dash、ui） |
+| Media3 | 1.11.1（common、exoplayer、ui、extractor、hls、dash、rtsp、smoothstreaming、datasource-rtmp） |
+| libVLC | `org.videolan.android:libvlc-all` 3.7.8（兼容模式的引擎，Maven Central） |
 
 依赖解析需要联网访问 `google()`、`mavenCentral()` 与 `https://jitpack.io`（UPnPCast 只发在 JitPack）。
 
@@ -62,8 +97,10 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ./gradlew :app:assembleDebug      # 调试包
 ./gradlew :app:assembleRelease    # 混淆 + 资源收缩后的发布包
-./gradlew :app:lintRelease        # 当前基线：0 error / 20 warning
+./gradlew :app:lintRelease        # 当前基线：0 error / 22 warning
 ```
+
+22 条里 11 条是「有更新版本可升」，6 条未使用资源，其余是 `Modifier` 参数写法、PiP 提示与一条 `ChromeOsAbiSupport`（就是下面 abiFilters 的取舍，明知故犯）。
 
 产物在 `app/build/outputs/apk/release/app-release.apk`。release 开启了 `isMinifyEnabled` 与 `isShrinkResources`，混淆规则见 `app/proguard-rules.pro`（文件里同时写明了哪些库**不需要**补 keep 以及原因）。
 
@@ -114,7 +151,10 @@ bash test/run.sh
 - 字幕、音轨切换只作用于本机播放，投屏时由接收端自己解析，不跟随。
 - Miracast 屏幕镜像做不到：发送端只能由系统提供，第三方 App 无法实现。本应用做的是「把这个视频推给设备播放」。
 - 时间轴校准（字幕偏移）只对外挂字幕生效，且换字幕那一刻可能有一次轻微缓冲闪。
+- 只打 `arm64-v8a` 与 `armeabi-v7a`：x86 / x86_64（模拟器、部分 Chromebook）装不上，这是带 libVLC 之后为了压包体的取舍，v1.2.x 之前「不限 ABI」的做法已经反转。
+- 兼容模式没有小窗、投屏、字幕样式与捏合缩放，见上面「兼容模式的边界」。
 - 本仓库的构建、lint 与 39 项套接字断言都在云端完成，没有真机 / 模拟器 / 局域网接收端环境，界面手感与电视兼容性需在设备上确认。
+- 同上，**libVLC 这条路径目前只做到「编译 + 打包 + dex 内类与 `.so` 齐全」**：没有设备就无法验证某个 RMVB 真的能播出来，兼容性需在真机上确认。
 
 ## 版本
 
@@ -125,8 +165,9 @@ bash test/run.sh
 | 依赖 | 版本 | 说明 |
 | --- | --- | --- |
 | Jetpack Compose BOM / Material 3 | 2025.10.01 | 全部界面 |
-| Media3（ExoPlayer + UI + HLS + DASH） | 1.11.1 | Apache 2.0 |
-| Navigation Compose | 2.8.9 | 四个路由：library、folder、player、settings |
+| Media3（ExoPlayer + UI + HLS + DASH + RTSP + SmoothStreaming + RTMP） | 1.11.1 | Apache 2.0 |
+| [libVLC](https://www.videolan.org/vlc/lib-android.html)（`org.videolan.android:libvlc-all`） | 3.7.8 | LGPLv2.1（`libvlc.so` 内含 GPL 解码组件，见下方「许可」） |
+| Navigation Compose | 2.8.9 | 五个路由：library、folder、player、compat、settings |
 | DataStore Preferences | 1.1.7 | 设置项、播放进度、最后播放时间、常用投屏设备 |
 | [UPnPCast](https://github.com/yinnho/UPnPCast) | v1.3.0（JitPack，MIT） | SSDP 发现与 AVTransport / RenderingControl 控制；它带入且未被引用的 appcompat、material、recyclerview 已用 `exclude` 剔除 |
 | kotlinx-coroutines | 1.10.2 | |
@@ -134,3 +175,8 @@ bash test/run.sh
 ## 许可
 
 本仓库当前**未声明开源许可**，默认保留所有权利。UPnPCast 为 MIT 且自带 LICENSE，商用/分发前请确认要补一个许可证文件（需要的话直接加）。
+
+引入 libVLC 之后多一层义务，v1.3.0 起请注意：
+- libVLC-android 本体是 **LGPLv2.1**，其中一部分解码组件（如 `libdvbpsi`、某些编解码器）是 **GPL**。因此只要 APK 里带着这些 `.so`，整个安装包在分发时就按 GPL 对待——不能闭源分发，且必须让用户能拿到对应的 `.so` 源码或获取方式。
+- 本项目没有改动 libVLC 源码，用的是 VideoLAN 官方发在 Maven Central 的 AAR。按 LGPL 要求，分发 APK 时应同时提供：所用 libVLC 版本（3.7.8）与上游源码地址（<https://code.videolan.org/videolan/vlc-android>，对应 tag `3.7.8`），以及编译参数（`--enable-...` 由上游 `vlc-android/compile.py` 决定）。本 README 与 `CHANGELOG.txt` 里的版本号就是为此保留的。
+- 自用 / 装在自家设备上不受影响；真要对外发布前建议先把上面几条落到 RELEASE 说明里。

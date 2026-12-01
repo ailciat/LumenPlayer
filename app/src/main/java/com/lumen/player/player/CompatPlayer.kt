@@ -1,0 +1,325 @@
+package com.lumen.player.player
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.lumen.player.R
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
+import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
+
+/**
+ * 兼容模式引擎：libVLC 自带一整套软件解码器，覆盖系统 MediaCodec 啃不动的那批文件
+ * —— RM / RMVB、WMV / ASF、MPEG-2 与 DVD 的 VOB / IFO、DivX·Xvid 的老 AVI、
+ * 带 DTS / TrueHD 音轨的 MKV，以及各种「头尾残缺」的破损容器。
+ *
+ * 刻意保持孤立：它不实现 Media3 的 `Player`，不进 [com.lumen.player.LumenApp]，
+ * 也不参与投屏与画中画（那两个都依赖 Media3 的 `PlayerView` 与时间线语义）。
+ * 只有两种情况会被拉起来：ExoPlayer 报解码类错误，或者用户在设置里把兼容模式设为默认。
+ *
+ * 生命周期绑在播放页上：[release] 之后实例不可复用。
+ */
+class CompatPlayer(private val context: Context) {
+
+    /* ------------------------------------------------------------ 对外状态 */
+
+    var isPlaying by mutableStateOf(false)
+        private set
+    var positionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+    var buffering by mutableStateOf(false)
+        private set
+    /** 已经是给人看的句子（不是错误码），null 表示没有错误。 */
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+    var speed by mutableFloatStateOf(1f)
+        private set
+    /** 字幕延迟，毫秒。libVLC 运行时就能改，不像 Media3 那样要重写字幕档。 */
+    var subtitleDelayMs by mutableLongStateOf(0L)
+        private set
+    /** 画面比例，null 表示按源片。 */
+    var aspectRatio by mutableStateOf<String?>(null)
+        private set
+    /** 音轨 / 字幕轨变动计数，Compose 侧靠它重读 [audioTracks]、[subtitleTracks]。 */
+    var tracksVersion by mutableIntStateOf(0)
+        private set
+    var selectedAudioId by mutableIntStateOf(-1)
+        private set
+    var selectedSpuId by mutableIntStateOf(-1)
+        private set
+
+    /** 一条轨道：libVLC 只给 id 与名字，语言信息已经并进名字里。 */
+    data class Track(val id: Int, val name: String)
+
+    /** 播完当前这条时回调，由播放页决定是接下一集还是停住。 */
+    var onEnded: (() -> Unit)? = null
+
+    /* ------------------------------------------------------------ 引擎 */
+
+    private val libVLC: LibVLC = LibVLC(context, vlcOptions())
+    private val player: MediaPlayer = MediaPlayer(libVLC)
+    private var layout: VLCVideoLayout? = null
+    private var media: Media? = null
+
+    /**
+     * `content://` 的视频只能靠文件描述符喂给 libVLC（它只认自己的 MRL，不认 Android Uri）。
+     * 描述符必须一直攥在手里：`ParcelFileDescriptor` 被回收时会关掉 fd，
+     * 那时 libVLC 还在读，表现就是播到一半黑屏。
+     */
+    private var descriptor: ParcelFileDescriptor? = null
+    private var released = false
+
+    init {
+        player.setEventListener { event -> handle(event) }
+    }
+
+    /**
+     * 起播参数。
+     * · `--sub-autodetect-file=0`：libVLC 默认会自己扫同目录字幕，但 fd 播放时它扫不到；
+     *   App 本身已经按同名优先级嗅探过一轮，这里统一关掉，免得字幕轨出现两份。
+     * · `--no-video-title-show`：切轨时不在画面上打轨道名。
+     * · `--network-caching=1500`：兼容模式也会放 http / rtsp，留 1.5 秒缓冲。
+     */
+    private fun vlcOptions(): ArrayList<String> = arrayListOf(
+        "--quiet",
+        "--sub-autodetect-file=0",
+        "--no-video-title-show",
+        "--network-caching=1500",
+        "--file-caching=300"
+    )
+
+    /** 把画面挂到 [VLCVideoLayout] 上，库内部自己塞 SurfaceView 并跟随布局变化。 */
+    fun attach(target: VLCVideoLayout) {
+        if (released || layout === target) return
+        detach()
+        layout = target
+        runCatching { player.attachViews(target, null, false, false) }
+    }
+
+    fun detach() {
+        if (layout == null) return
+        layout = null
+        runCatching { player.detachViews() }
+    }
+
+    /**
+     * 装载并直接开播。三条来源按「本地路径 → 网络地址 → 描述符」挑第一条能用的，
+     * 都用不上就报「打不开」；[subtitles] 是已经落到本地的字幕路径。
+     */
+    fun open(
+        uri: Uri?,
+        path: String?,
+        descriptor: ParcelFileDescriptor?,
+        subtitles: List<String>,
+        startMs: Long
+    ) {
+        if (released) {
+            runCatching { descriptor?.close() }
+            return
+        }
+        closeMedia()
+        errorMessage = null
+        positionMs = 0L
+        durationMs = 0L
+        buffering = true
+
+        val local = path?.takeIf { it.isNotBlank() && File(it).isFile }
+        val remote = uri?.scheme?.lowercase()?.takeIf { it in NetworkSchemes }
+        val source = when {
+            local != null -> runCatching { Media(libVLC, Uri.fromFile(File(local))) }.getOrNull()
+            remote != null -> runCatching { Media(libVLC, uri!!) }.getOrNull()
+            descriptor != null -> runCatching { Media(libVLC, descriptor.fileDescriptor) }.getOrNull()
+            else -> null
+        }
+        if (source == null) {
+            runCatching { descriptor?.close() }
+            buffering = false
+            fail()
+            return
+        }
+        this.descriptor = descriptor
+        val opened = runCatching {
+            if (remote != null) source.addOption(":http-user-agent=$USER_AGENT")
+            // 续播位置用 VLC 自己的 start-time 落，比 play() 之后立刻改 time 可靠
+            //（那一刻输入源还没打开，seek 会被丢掉）
+            if (startMs > 1_000L) source.addOption(":start-time=$startMs")
+            player.setMedia(source)
+            subtitles.forEach { player.addSlave(IMedia.Slave.Type.Subtitle, it, false) }
+            applyAspect()
+            player.play()
+            if (speed != 1f) player.setRate(speed)
+        }
+        if (opened.isFailure) {
+            closeMedia()
+            buffering = false
+            fail()
+            return
+        }
+        media = source
+        selectedAudioId = -1
+        selectedSpuId = -1
+        tracksVersion++
+    }
+
+    fun playPause() {
+        if (released) return
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun seekTo(ms: Long) {
+        if (released) return
+        val target = if (durationMs > 0L) ms.coerceIn(0L, durationMs) else ms.coerceAtLeast(0L)
+        positionMs = target
+        runCatching { player.time = target }
+    }
+
+    fun skip(deltaMs: Long) {
+        if (released) return
+        seekTo(player.time + deltaMs)
+    }
+
+    /** 与 [MediaPlayer.setRate] 同名：Kotlin 侧不能叫 setSpeed，会和 speed 属性的 setter 撞签名。 */
+    fun setRate(value: Float) {
+        speed = value
+        if (!released) runCatching { player.setRate(value) }
+    }
+
+    /** [id] 传 -1 表示关掉这一类轨道。 */
+    fun selectAudio(id: Int) {
+        if (released) return
+        if (runCatching { player.setAudioTrack(id) }.isSuccess) {
+            selectedAudioId = id
+            tracksVersion++
+        }
+    }
+
+    fun selectSubtitle(id: Int) {
+        if (released) return
+        if (runCatching { player.setSpuTrack(id) }.isSuccess) {
+            selectedSpuId = id
+            tracksVersion++
+        }
+    }
+
+    /** 延迟上限 ±10 分钟，与 Media3 那边的字幕校准保持一致。 */
+    fun shiftSubtitle(deltaMs: Long) {
+        val next = (subtitleDelayMs + deltaMs).coerceIn(-MaxSubtitleDelayMs, MaxSubtitleDelayMs)
+        subtitleDelayMs = next
+        if (!released) runCatching { player.setSpuDelay(next * 1_000L) }
+    }
+
+    fun setAspect(value: String?) {
+        if (aspectRatio == value) return
+        aspectRatio = value
+        applyAspect()
+    }
+
+    private fun applyAspect() {
+        if (released) return
+        runCatching { player.setAspectRatio(aspectRatio) }
+    }
+
+    fun audioTracks(): List<Track> = tracks(player.audioTracks)
+    fun subtitleTracks(): List<Track> = tracks(player.spuTracks)
+
+    private fun tracks(array: Array<MediaPlayer.TrackDescription>?): List<Track> =
+        array?.map { Track(it.id, it.name.orEmpty()) }.orEmpty()
+
+    /** 轮询兜底：只靠事件的话，个别版本的时间戳会滞后，进度条就卡住不动。 */
+    fun tick() {
+        if (released) return
+        if (durationMs <= 0L) {
+            val length = runCatching { player.length }.getOrDefault(0L)
+            if (length > 0L) durationMs = length
+        }
+        if (!isPlaying) return
+        val time = runCatching { player.time }.getOrDefault(0L)
+        if (time > 0L) positionMs = time
+    }
+
+    private fun handle(event: MediaPlayer.Event) {
+        if (released) return
+        when (event.type) {
+            MediaPlayer.Event.Playing -> {
+                isPlaying = true
+                buffering = false
+                if (durationMs <= 0L) durationMs = runCatching { player.length }.getOrDefault(0L)
+            }
+            MediaPlayer.Event.Paused -> isPlaying = false
+            MediaPlayer.Event.Stopped -> {
+                isPlaying = false
+                buffering = false
+            }
+            MediaPlayer.Event.Opening -> buffering = true
+            MediaPlayer.Event.Buffering -> buffering = event.getBuffering() < 99.9f
+            MediaPlayer.Event.TimeChanged -> {
+                positionMs = event.getTimeChanged()
+                if (positionMs > 0L) buffering = false
+            }
+            MediaPlayer.Event.PositionChanged -> {
+                val length = durationMs
+                if (length > 0L) positionMs = (event.getPositionChanged() * length).toLong()
+            }
+            MediaPlayer.Event.LengthChanged -> durationMs = event.getLengthChanged()
+            MediaPlayer.Event.ESAdded,
+            MediaPlayer.Event.ESDeleted,
+            MediaPlayer.Event.ESSelected -> {
+                tracksVersion++
+                selectedSpuId = runCatching { player.spuTrack }.getOrDefault(-1)
+                selectedAudioId = runCatching { player.audioTrack }.getOrDefault(-1)
+            }
+            MediaPlayer.Event.EndReached -> {
+                isPlaying = false
+                buffering = false
+                onEnded?.invoke()
+            }
+            MediaPlayer.Event.EncounteredError -> {
+                buffering = false
+                isPlaying = false
+                fail()
+            }
+        }
+    }
+
+    /** 只给一句原因，弹窗外层会把它填进「兼容模式也没能播放：%s」。 */
+    private fun fail() {
+        errorMessage = context.getString(R.string.compat_error_reason)
+    }
+
+    fun release() {
+        if (released) return
+        released = true
+        detach()
+        player.setEventListener(null)
+        runCatching { player.stop() }
+        closeMedia()
+        runCatching { player.release() }
+        runCatching { libVLC.release() }
+        onEnded = null
+    }
+
+    private fun closeMedia() {
+        runCatching { media?.release() }
+        media = null
+        descriptor?.let { runCatching { it.close() } }
+        descriptor = null
+    }
+
+    companion object {
+        /** 兼容模式能直接喂给 libVLC 的网络协议；`content://` 与 `file://` 走另两条路。 */
+        private val NetworkSchemes = setOf("http", "https", "rtsp", "rtmp", "rtp", "udp")
+        private const val USER_AGENT = "LumenPlayer/1.3.0"
+        private const val MaxSubtitleDelayMs = 600_000L
+    }
+}

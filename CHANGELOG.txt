@@ -1,3 +1,89 @@
+Lumen 播放器 v1.3.0（versionCode 7）
+包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
+release 包已用 debug 密钥签名，可直接覆盖安装旧版本。
+
+安装
+----
+下载本 zip → 解压 → 安装里面的 LumenPlayer-v1.3.0-release.apk。
+首次安装需要允许「安装未知来源应用」。
+装完打开 设置 → 版本号应当显示 1.3.0（这是区分新旧包最省事的办法）。
+源码在 src/ 目录，用 Android Studio（AGP 8.13.2 / Gradle 8.14.3 / JDK 21）直接打开即可。
+
+装之前请先接受两件事
+--------------------
+· 包体从 2.9MB 涨到 47.8MB（45.5MiB）。多出来的是内置的 libVLC 软件解码引擎，
+  就是它把 RMVB / WMV / 老 AVI / DTS 这些系统解码器啃不动的东西放出来的。
+· 只打 arm64-v8a 与 armeabi-v7a。x86 / x86_64（模拟器、部分 Chromebook）从这一版起装不上。
+  v1.2.x 的结论是「全包只有 8 个 .so、共 60KB，砍 ABI 省不了体积」，那句在 1.3.0 不再成立：
+  libVLC 一个 ABI 压缩后就 20MiB，四个 ABI 全带是 200MB 以上，只能限定。
+
+v1.3.0 相对 v1.2.1 的改动
+------------------------
+这一版只做一件事：把「播得开」尽量做满。按代价从小到大三档。
+
+一、字幕（几乎零成本，改的是解析与嗅探）
+· 外挂字幕嗅探从 .srt / .vtt 扩到 .ass / .ssa。上一版 README 里写着「Media3 没有 ASS 渲染器」，
+  这句是错的：1.11.1 的 media3-extractor 里就有 SsaParser，MimeTypes.TEXT_SSA 也在，
+  已在 release 的 dex 里核对到类存在。台词、时间轴、位置与基础样式都能渲染。
+· 字幕时间轴校准（±0.5 秒那套）支持 ASS：只重排 Dialogue: 行的前两个时间戳，
+  样式标签、注释行、\N 一律照抄，凑不满两个时间戳的行原样退回，不猜。
+· 字幕编码探测：按 UTF-8 解出替换符时依次再试 GBK / GB18030 / Big5。
+  以前是硬按 UTF-8 读、写完就地把中文简体字幕变成乱码，重做一遍校准等于毁档。
+
+二、协议与容器（纯 Java，合计一百来 KB）
+· 接上 media3-exoplayer-rtsp、media3-exoplayer-smoothstreaming、media3-datasource-rtmp。
+  清单里早就声明了 rtsp 的 ACTION_VIEW，之前别的 App 递一个 RTSP 地址进来只会报「格式不支持」，
+  现在这一条真的能放。
+· DefaultExtractorsFactory 显式开 setConstantBitrateSeekingEnabled(true) 与
+  ...AlwaysEnabled(true)：没有索引或索引不可靠的容器（MPEG-TS / PS、FLV、下坏的 MP4）
+  拖进度条时按恒定码率估落点，不再直接 seek 失败。
+· 默认引擎本来就吃 MP4 / M4A / FMP4、MKV / WebM、MP3、Ogg、WAV、FLAC、ADTS、AMR、
+  MPEG-TS、MPEG-PS、FLV、AVI（1.11.1 的 DefaultExtractorsFactory 已含 AviExtractor），
+  这一层没有改，只是把说明写准了。
+
+三、兼容模式（libVLC 3.7.8，+45MB，这版的大头）
+· 新增 player/CompatPlayer.kt（引擎）与 ui/player/CompatScreen.kt（页面）。
+  刻意与主播放页隔离：它不实现 Media3 的 Player、不进 LumenApp 的单例、不参与投屏与画中画，
+  只在两种情况下被拉起来——ExoPlayer 报「解码 / 封装」类错误，或你在设置里把兼容模式设为默认。
+· 两个开关（设置 → 播放）：
+  「解码失败时转兼容模式」默认开：系统解码器打不开时自动换 libVLC 重播，不用你手动点。
+  「始终使用兼容模式」默认关：一律走 libVLC，排查顽固文件时用。
+· 错误弹窗也多了一个按钮：认得出是解码类问题时，主按钮变成「用兼容模式播放」，重试退成次级。
+  文件不存在、没权限、断网这类错误不会给这个按钮，换引擎也治不了。
+· 页面保留真正有用的：播放/暂停、±跳转（跟设置的步长走）、拖动进度、倍速九档、音轨、
+  字幕轨与开关、字幕延迟 ±0.5 秒、画面比例四档（原始 / 16:9 / 4:3 / 2.35:1）、连播、进度记忆。
+  顶栏挂一枚「兼容模式」角标，进页先浮一句话说明这里没有小窗与投屏，不等点到才发现。
+· 来源适配：libVLC 只认自己的 MRL。本地路径与网络地址直接喂；content:// 先还原 MediaStore 的
+  _data 列，还原不出来就喂 ParcelFileDescriptor（描述符攥在媒体对象手里直到换片，
+  否则被 GC 关掉就是播到一半黑屏）。字幕拿不到真实路径时抄进 cacheDir/subs，上限 8MB，
+  先写 .tmp 再改名。
+· 明确没有的：画中画、投屏、捏合缩放、字幕样式面板、锁定、手势调亮度音量。
+
+包体构成（release，实测）
+------------------------
+· 整包 47,757,406 字节 ≈ 45.5MiB。
+· 关键开关是 packaging.jniLibs.useLegacyPackaging = true。AGP 默认（false）会把 .so 原样存进
+  APK 供安装后直接 mmap，那样 libVLC 两个 ABI 未压缩就 52.7 + 38.6 = 91.3MiB，整包约 94MB，
+  直接爆掉 50MB 预算。改回 deflate 存储后 unzip -v 显示 Defl:N：
+  arm64-v8a/libvlc.so 45,875,392 → 21,739,278；armeabi-v7a/libvlc.so 39,822,028 → 20,216,619。
+  代价是首次安装时系统要把 .so 解压到 /data，运行时内存占用不变。
+· 混淆额外补了两条：-keep class org.videolan.libvlc.**（native 侧按名字回调 Java，R8 改名即失效）
+  与 -keep class androidx.media3.datasource.rtmp.**（DefaultDataSource 是按类名字符串反射建
+  RtmpDataSource$Factory 的，全项目没有静态引用，不 keep 就被整段删掉——这点是在 release 的
+  dex 里查不到该类才发现的）。
+
+验证到哪一步（务必看）
+----------------------
+· 已验证：assembleRelease 与 lintRelease 通过（0 error / 22 warning，比上一版多的两条是「libVLC 有更新版本可升」与 abiFilters 引出的 ChromeOsAbiSupport）；test/run.sh 39 项套接字断言全通过；
+  APK 里只有 arm64-v8a / armeabi-v7a 两个 ABI、12 个 .so；.so 为 Deflate 存储；
+  dex 内确认存在 org.videolan.libvlc.MediaPlayer、androidx.media3.extractor.avi/AviExtractor、
+  ...ts/Ac3Extractor、...text/ssa/SsaParser、...datasource/rtmp/RtmpDataSource；
+  中英文案条数一致（各 178 条）。
+· 未验证：这个环境里没有手机、模拟器，也没有局域网接收端。也就是说
+  「某个 RMVB 在真机上真的能放出来」「兼容模式的首帧、字幕延迟、连播手感对不对」
+  「退到后台再回来是否正常」都只是代码读通、编译通过，需要你装上是设备确认。
+  主播放页（Media3 那条路径）这次只动了字幕嗅探与 ExtractorsFactory 两个开关，风险集中在这两处。
+
 Lumen 播放器 v1.2.1（versionCode 6）
 包名 com.lumen.player · minSdk 26（Android 8.0+）· targetSdk 36
 release 包已用 debug 密钥签名，可直接覆盖安装旧版本。

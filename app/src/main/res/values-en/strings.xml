@@ -109,9 +109,25 @@
     <string name="about">About</string>
     <string name="version">Version</string>
     <string name="opensource">Open source</string>
-    <string name="opensource_desc">Jetpack Compose · Media3 ExoPlayer</string>
+    <string name="opensource_desc">Jetpack Compose · Media3 ExoPlayer · libVLC</string>
     <string name="supported_formats">Supported formats</string>
-    <string name="supported_formats_desc">Anything the system decoder handles (MP4, MKV, WEBM, MOV…), network URLs and SRT/VTT subtitles</string>
+    <string name="supported_formats_desc">MP4, MKV, WEBM, MOV, TS, FLV, RMVB, AVI and more, network URLs, SRT/VTT/ASS-SSA subtitles</string>
+
+    <!-- compatibility mode (libVLC) -->
+    <string name="compat_badge">Compatibility</string>
+    <string name="compat_limits">No picture-in-picture, casting or subtitle styling here — it is a fallback for files the system decoder rejects</string>
+    <string name="compat_failed">Compatibility mode failed too: %1$s</string>
+    <string name="compat_error_reason">libVLC could not decode this file</string>
+    <string name="compat_failed_hint">The file may be corrupt, or use a container neither engine supports</string>
+    <string name="compat_entry">Try compatibility mode</string>
+    <string name="compat_skip_back">Rewind</string>
+    <string name="compat_skip_forward">Forward</string>
+    <string name="compat_scale_original">Original</string>
+    <string name="compat_scale_235">2.35:1 widescreen</string>
+    <string name="compat_auto">Fall back on decoder errors</string>
+    <string name="compat_auto_desc">Retry with the built-in libVLC software decoder when the system decoder fails</string>
+    <string name="compat_always">Always use compatibility mode</string>
+    <string name="compat_always_desc">Play everything through libVLC — widest support, no picture-in-picture or casting</string>
 
     <string name="error_hint">The file may be corrupt, unsupported, or unreachable</string>
     <string name="clear_positions">Clear playback positions</string>

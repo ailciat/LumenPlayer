@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MimeTypes
 import java.io.File
+import java.nio.charset.Charset
 import java.util.Locale
 import java.util.regex.Pattern
 
@@ -19,6 +20,9 @@ object SubtitleShift {
     /** 字幕档大小上限：正常字幕不会到几 MB，超大的多半是压缩过的二进制垃圾或选错了文件。 */
     private const val MaxInputBytes = 8L * 1024 * 1024
 
+    /** UTF-8 解不出来时依次尝试的编码，Android 上这几个 charset 都由 ICU 提供。 */
+    private val FallbackCharsets = listOf("GBK", "GB18030", "Big5")
+
     /**
      * 时间戳行的形状：行首（可缩进）一个时间戳 + `-->` + 第二个时间戳 + 可选的 cue 设置。
      *
@@ -32,8 +36,17 @@ object SubtitleShift {
             "(\\d{1,2}):(\\d{2}):(\\d{2})([.,])(\\d{1,3})(.*)$"
     )
 
+    /** ASS / SSA 的对话行前缀，`Dialogue:` 之后就是 `起,止,样式,…,文本`。 */
+    private val SsaDialogue = Pattern.compile("^(\\s*Dialogue:\\s*)(.*)$", Pattern.CASE_INSENSITIVE)
+
+    /** ASS 时间戳形状：`H:MM:SS.CC`，小数部分是**百分秒**（两位），和 SRT 的毫秒不一样。 */
+    private val SsaStamp = Pattern.compile("(\\d{1,2}):(\\d{2}):(\\d{2})\\.(\\d{1,2})")
+
     /**
      * 把一行里两个时间戳都加上 [offsetMs]；负值夹到 0，非时间戳行原样返回。
+     *
+     * ASS / SSA 的 `Dialogue:` 行是另一种形状（两个时间戳用逗号分隔、百分秒），
+     * 先分流给 [shiftSsaLine]，其余按 SRT / VTT 的时间戳行处理。
      *
      * 已推演并用纯 JVM 用例跑过的边界样例（[shiftLine] 是纯函数，不依赖 Android）：
      * · `00:00:01,000 --> 00:00:02,500` +1500 → `00:00:02,500 --> 00:00:04,000`
@@ -43,9 +56,11 @@ object SubtitleShift {
      * · `00:00:03,000-->00:00:04,000`（箭头两侧没空格）→ 原样保留写法，只换时间
      * · `2 --> 1 --> 3 秒后见`、`我说明天 09:00:00 --> 开会`（对话内容）不是时间戳形状 → 原样返回
      * · `WEBVTT` / `Kind: captions` / 序号行 / 空行 → 原样返回
+     * · `Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,你好` +1500 → 起止都后移，样式与文本不动
      */
     internal fun shiftLine(line: String, offsetMs: Int): String {
         if (offsetMs == 0) return line
+        if (SsaDialogue.matcher(line).find()) return shiftSsaLine(line, offsetMs)
         val m = StampLine.matcher(line)
         if (!m.matches()) return line
         val indent = m.group(1).orEmpty()
@@ -61,6 +76,52 @@ object SubtitleShift {
             separator = m.group(11)!!
         )
         return indent + left + arrow + right + tail
+    }
+
+    /**
+     * ASS / SSA 的 `Dialogue:` 行：前缀之后头两个时间戳各自加 [offsetMs]，保持百分秒写法。
+     *
+     * 只认前两个时间戳，样式名、层级与正文一律不碰；凑不满两个（说明这行不像话）
+     * 就整行原样返回，宁可不偏移也不要改坏正文。
+     */
+    private fun shiftSsaLine(line: String, offsetMs: Int): String {
+        val header = SsaDialogue.matcher(line)
+        if (!header.find()) return line
+        val prefix = header.group(1)!!
+        val body = header.group(2)!!
+        val stamps = SsaStamp.matcher(body)
+        val out = StringBuilder(body.length)
+        var cursor = 0
+        var moved = 0
+        while (moved < 2 && stamps.find()) {
+            val millis = parseMillis(
+                stamps.group(1), stamps.group(2), stamps.group(3),
+                // 百分秒是两位分数：`.5` == 50cs == 500ms，`.05` 才是 50ms
+                (stamps.group(4) ?: "0").padEnd(2, '0').take(2) + "0"
+            )
+            out.append(body, cursor, stamps.start()).append(formatSsaStamp(millis + offsetMs))
+            cursor = stamps.end()
+            moved++
+        }
+        if (moved < 2) return line
+        out.append(body, cursor, body.length)
+        return prefix + out
+    }
+
+    /** ASS 习惯写成一位小时、两位百分秒（`0:01:23.45`），这里照它的写法输出，负值夹到 0。 */
+    private fun formatSsaStamp(millis: Long): String {
+        val clamped = if (millis < 0L) 0L else millis
+        // 百分秒装不下毫秒，四舍五入到最近的 10ms，免得 0.999 被截成 0.99 反复丢时间
+        val rounded = (clamped + 5L) / 10L * 10L
+        val totalSeconds = rounded / 1000L
+        return String.format(
+            Locale.US,
+            "%d:%02d:%02d.%02d",
+            totalSeconds / 3600L,
+            (totalSeconds / 60L) % 60L,
+            totalSeconds % 60L,
+            ((rounded % 1000L) / 10L).toInt()
+        )
     }
 
     /** 整段字幕文字的位移，逐行处理并保留原始换行风格（CRLF 的 \r 跟着行尾留下）。 */
@@ -111,7 +172,7 @@ object SubtitleShift {
         val shifted = shiftText(raw, offsetMs)
         val dir = File(context.cacheDir, "subs")
         if (!dir.exists() && !dir.mkdirs()) return@runCatching null
-        val out = File(dir, "${sanitize(source)}.$offsetMs.${if (vtt) "vtt" else "srt"}")
+        val out = File(dir, "${sanitize(source)}.$offsetMs.${suffix(mime, source)}")
         if (out.length() > 0L) return@runCatching Uri.fromFile(out)
         // 先写临时档再改名：进程被杀在中间时不会留下一个「看起来可用」的半截档
         val tmp = File(dir, out.name + ".tmp")
@@ -127,7 +188,7 @@ object SubtitleShift {
         if (source.path?.isNotEmpty() == true && (source.scheme == null || source.scheme == "file")) {
             val file = File(source.path!!)
             if (!file.isFile || file.length() > MaxInputBytes) return null
-            return runCatching { file.readText() }.getOrNull()
+            return runCatching { decode(file.readBytes()) }.getOrNull()
         }
         return runCatching {
             // 大小问 ContentResolver：InputStream.available() 只保证「已缓冲的字节」，
@@ -137,17 +198,46 @@ object SubtitleShift {
                 ?.use { it.statSize }
                 ?: -1L
             if (size > MaxInputBytes) return@runCatching null
-            context.contentResolver.openInputStream(source)?.use { input ->
-                input.reader(Charsets.UTF_8).readText()
-            }
+            context.contentResolver.openInputStream(source)?.use { decode(it.readBytes()) }
         }.getOrNull()
+    }
+
+    /**
+     * 字幕档不一定是 UTF-8：国内下载的 SRT / ASS 大量是 GBK，繁体站点常见 Big5。
+     * 按 UTF-8 硬解会得到一堆替换符，写回去就是把字幕改成乱码，所以先试出来再落盘。
+     */
+    private fun decode(bytes: ByteArray): String {
+        val text = String(bytes, Charsets.UTF_8)
+        if (!text.contains('\uFFFD')) return text
+        for (name in FallbackCharsets) {
+            val alt = runCatching { String(bytes, Charset.forName(name)) }.getOrNull() ?: continue
+            if (!alt.contains('\uFFFD')) return alt
+        }
+        return text
     }
 
     private fun isVtt(mime: String?, source: Uri): Boolean {
         if (mime.equals(MimeTypes.TEXT_VTT, ignoreCase = true)) return true
         if (mime?.endsWith("subrip", ignoreCase = true) == true) return false
-        return source.toString().substringAfterLast('.', "").equals("vtt", ignoreCase = true)
+        if (mime.equals(MimeTypes.TEXT_SSA, ignoreCase = true)) return false
+        return ext(source) == "vtt"
     }
+
+    private fun isSsa(mime: String?, source: Uri): Boolean {
+        if (mime.equals(MimeTypes.TEXT_SSA, ignoreCase = true)) return true
+        val ext = ext(source)
+        return ext == "ass" || ext == "ssa"
+    }
+
+    /** 缓存档的扩展名只影响可读性（真正按 MIME 选解析器），但别写成一个骗人的名字。 */
+    private fun suffix(mime: String?, source: Uri): String = when {
+        isVtt(mime, source) -> "vtt"
+        isSsa(mime, source) -> "ass"
+        else -> "srt"
+    }
+
+    private fun ext(source: Uri): String =
+        source.toString().substringAfterLast('.', "").lowercase()
 
     /** VTT 档第一行必须是 WEBVTT，偏移后补上，避免 ExoPlayer 直接拒绝解析。 */
     private fun ensureVttHeader(body: String): String {

@@ -23,10 +23,12 @@ import androidx.navigation.navArgument
 import com.lumen.player.MainActivity
 import com.lumen.player.data.MediaLibrary
 import com.lumen.player.data.Prefs
+import com.lumen.player.data.Settings
 import com.lumen.player.data.VideoItem
 import com.lumen.player.player.PlayQueue
 import com.lumen.player.ui.library.FolderScreen
 import com.lumen.player.ui.library.LibraryScreen
+import com.lumen.player.ui.player.CompatScreen
 import com.lumen.player.ui.player.PlayerScreen
 import com.lumen.player.ui.settings.SettingsScreen
 import java.io.File
@@ -39,7 +41,10 @@ object Route {
     const val SETTINGS = "settings"
     const val FOLDER_ARG = "bucketId"
     const val FOLDER = "folder/{$FOLDER_ARG}"
+    const val INDEX_ARG = "index"
+    const val COMPAT = "compat/{$INDEX_ARG}"
     fun folder(bucketId: Long) = "folder/$bucketId"
+    fun compat(index: Int) = "compat/$index"
 }
 
 /**
@@ -135,9 +140,41 @@ fun LumenRoot(
         }
 
         composable(Route.PLAYER) {
-            PlayerScreen(
+            val settings by Prefs.settings(activity)
+                .collectAsStateWithLifecycle(initialValue = Settings())
+            // 「始终使用兼容模式」：整页直接交给 libVLC，ExoPlayer 那一套不建
+            if (settings.compatAlways) {
+                CompatScreen(
+                    activity = activity,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                PlayerScreen(
+                    activity = activity,
+                    inPictureInPicture = pip,
+                    onCompat = { index ->
+                        navController.navigate(Route.compat(index)) {
+                            launchSingleTop = true
+                            // 顶掉播放页而不是压在上面：兼容页退出时会清队列（它自己那份要还给媒体库），
+                            // 留着播放页在栈里，返回就落进一个队列为空的黑屏壳子
+                            popUpTo(Route.PLAYER) { inclusive = true }
+                        }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+
+        composable(
+            route = Route.COMPAT,
+            arguments = listOf(navArgument(Route.INDEX_ARG) {
+                type = NavType.IntType
+                defaultValue = -1
+            })
+        ) { entry ->
+            CompatScreen(
                 activity = activity,
-                inPictureInPicture = pip,
+                startIndex = entry.arguments?.getInt(Route.INDEX_ARG) ?: -1,
                 onBack = { navController.popBackStack() }
             )
         }

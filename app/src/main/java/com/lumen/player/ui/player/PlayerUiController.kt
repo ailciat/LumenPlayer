@@ -107,6 +107,12 @@ class PlayerUiController(
         private set
     var errorMessage by mutableStateOf<String?>(null)
         private set
+    /**
+     * 上一次失败是不是「解码器 / 封装」这一类。这类错误换 libVLC 还有戏，
+     * 播放页据此给出兼容模式入口；文件不存在、没权限、断网都不算。
+     */
+    var needsCompat by mutableStateOf(false)
+        private set
     var title by mutableStateOf("")
         private set
     var videoAspect by mutableFloatStateOf(0f)
@@ -272,7 +278,10 @@ class PlayerUiController(
             isBuffering = state == Player.STATE_BUFFERING
             refreshDuration()
             when (state) {
-                Player.STATE_READY -> errorMessage = null
+                Player.STATE_READY -> {
+                    errorMessage = null
+                    needsCompat = false
+                }
                 Player.STATE_ENDED -> {
                     clearRememberedPosition()
                     controlsVisible = true
@@ -285,6 +294,7 @@ class PlayerUiController(
 
         override fun onPlayerError(error: PlaybackException) {
             errorMessage = describeError(error)
+            needsCompat = isDecoderClass(error)
             isBuffering = false
             controlsVisible = true
         }
@@ -479,6 +489,21 @@ class PlayerUiController(
         controlsVisible = true
     }
 
+    /** 与 [describeError] 里判给 err_decoder / err_container 的那批码一致。 */
+    private fun isDecoderClass(error: PlaybackException): Boolean =
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> true
+            // MediaCodec 起不来 / 认不出编码，ExoPlayer 都会归到上面这几个码里
+            else -> false
+        }
+
     /**
      * 把 ExoPlayer 的错误码翻成人话。errorCodeName（ERROR_IO 之类）对用户没有信息量，
      * 真正的原因多半在 cause 链里：文件被删 / 没权限 / 连不上 / 解码器不支持这条轨。
@@ -527,6 +552,7 @@ class PlayerUiController(
 
     fun retry() {
         errorMessage = null
+        needsCompat = false
         endedOnCurrent = false
         isBuffering = true
         player.prepare()

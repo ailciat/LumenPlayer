@@ -53,6 +53,10 @@ data class Settings(
     val subtitleBackground: Boolean = false,
     /** 字幕时间轴偏移，毫秒，可为负。 */
     val subtitleOffsetMs: Int = 0,
+    /** 系统解码器报「不支持的格式」时，自动改用 libVLC 重播。 */
+    val compatAuto: Boolean = true,
+    /** 所有视频直接走 libVLC，用于排查或对付顽固文件。 */
+    val compatAlways: Boolean = false,
     val ready: Boolean = false
 )
 
@@ -72,6 +76,8 @@ object Prefs {
     private val KEY_SUB_BOTTOM = intPreferencesKey("subtitle_bottom_dp")
     private val KEY_SUB_BG = booleanPreferencesKey("subtitle_background")
     private val KEY_SUB_OFFSET = intPreferencesKey("subtitle_offset_ms")
+    private val KEY_COMPAT_AUTO = booleanPreferencesKey("compat_auto")
+    private val KEY_COMPAT_ALWAYS = booleanPreferencesKey("compat_always")
     private val KEY_RECENT_DEVICES = stringPreferencesKey("recent_devices")
 
     fun settings(context: Context): Flow<Settings> =
@@ -92,6 +98,8 @@ object Prefs {
                     subtitleBottomDp = prefs[KEY_SUB_BOTTOM] ?: 8,
                     subtitleBackground = prefs[KEY_SUB_BG] ?: false,
                     subtitleOffsetMs = prefs[KEY_SUB_OFFSET] ?: 0,
+                    compatAuto = prefs[KEY_COMPAT_AUTO] ?: true,
+                    compatAlways = prefs[KEY_COMPAT_ALWAYS] ?: false,
                     ready = true
                 )
             }
@@ -147,6 +155,14 @@ object Prefs {
     /** 偏移限制在 ±10 分钟，避免误触把字幕推到看不见的地方。 */
     suspend fun setSubtitleOffsetMs(context: Context, millis: Int) {
         context.settingsStore.edit { it[KEY_SUB_OFFSET] = millis.coerceIn(-600_000, 600_000) }
+    }
+
+    suspend fun setCompatAuto(context: Context, enabled: Boolean) {
+        context.settingsStore.edit { it[KEY_COMPAT_AUTO] = enabled }
+    }
+
+    suspend fun setCompatAlways(context: Context, enabled: Boolean) {
+        context.settingsStore.edit { it[KEY_COMPAT_ALWAYS] = enabled }
     }
 
     /** 最近连接过的投屏设备，最新一条在最前，最多留 5 条。用单条字符串存顺序（DataStore 的 stringSet 无序）。 */

@@ -33,7 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Code
@@ -228,6 +230,36 @@ fun SettingsScreen(onBack: () -> Unit) {
                 LumenSwitch(
                     checked = settings.keepScreenOn,
                     onCheckedChange = { scope.launch { Prefs.setKeepScreenOn(application, it) } }
+                )
+            }
+        ),
+        // 兼容模式（libVLC）两档：一档是「出错才换」，一档是「一律用它」。
+        // 打开后小窗与投屏在那些视频上就没有了，说明文案里写清楚。
+        SegmentRow(
+            icon = Icons.Filled.Bolt,
+            title = stringResource(R.string.compat_auto),
+            summary = stringResource(R.string.compat_auto_desc),
+            onClick = {
+                scope.launch { Prefs.setCompatAuto(application, !settings.compatAuto) }
+            },
+            trailing = {
+                LumenSwitch(
+                    checked = settings.compatAuto,
+                    onCheckedChange = { scope.launch { Prefs.setCompatAuto(application, it) } }
+                )
+            }
+        ),
+        SegmentRow(
+            icon = Icons.Filled.Extension,
+            title = stringResource(R.string.compat_always),
+            summary = stringResource(R.string.compat_always_desc),
+            onClick = {
+                scope.launch { Prefs.setCompatAlways(application, !settings.compatAlways) }
+            },
+            trailing = {
+                LumenSwitch(
+                    checked = settings.compatAlways,
+                    onCheckedChange = { scope.launch { Prefs.setCompatAlways(application, it) } }
                 )
             }
         )

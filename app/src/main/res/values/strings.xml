@@ -112,9 +112,25 @@
     <string name="about">关于</string>
     <string name="version">版本</string>
     <string name="opensource">开源组件</string>
-    <string name="opensource_desc">Jetpack Compose · Media3 ExoPlayer</string>
+    <string name="opensource_desc">Jetpack Compose · Media3 ExoPlayer · libVLC</string>
     <string name="supported_formats">支持格式</string>
-    <string name="supported_formats_desc">MP4 / MKV / WEBM / MOV 等系统解码器支持的格式，网络地址与 SRT、VTT 字幕</string>
+    <string name="supported_formats_desc">MP4 / MKV / WEBM / MOV / TS / FLV / RMVB / AVI 等，网络地址与 SRT、VTT、ASS/SSA 字幕</string>
+
+    <!-- 兼容模式（libVLC） -->
+    <string name="compat_badge">兼容模式</string>
+    <string name="compat_limits">兼容模式下没有画中画、投屏与字幕样式，仅用于播放失败时的兜底</string>
+    <string name="compat_failed">兼容模式也没能播放：%1$s</string>
+    <string name="compat_error_reason">libVLC 未能解码这个文件</string>
+    <string name="compat_failed_hint">文件可能已损坏，或使用了两种引擎都不支持的封装方式</string>
+    <string name="compat_entry">用兼容模式播放</string>
+    <string name="compat_skip_back">快退</string>
+    <string name="compat_skip_forward">快进</string>
+    <string name="compat_scale_original">原始比例</string>
+    <string name="compat_scale_235">2.35:1 宽屏</string>
+    <string name="compat_auto">解码失败时转兼容模式</string>
+    <string name="compat_auto_desc">系统解码器打不开时，改用内置 libVLC 软件解码重播</string>
+    <string name="compat_always">始终使用兼容模式</string>
+    <string name="compat_always_desc">一律用 libVLC 播放，兼容性最高，但没有画中画与投屏</string>
 
     <string name="error_hint">可能是文件损坏、格式不受支持，或网络不可达</string>
     <string name="clear_positions">清除播放进度</string>
